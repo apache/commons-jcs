@@ -119,15 +119,13 @@ public abstract class AbstractDiskCache<K, V>
                     synchronized ( pe.cacheElement() )
                     {
                         // TODO consider a timeout.
-                        // we need this so that we can have multiple update
-                        // threads and still have removeAll requests come in that
-                        // always win
-                        removeAllLock.readLock().lock();
+                        // Removals must wait for all in-flight writes, including
+                        // writes whose purgatory entry has been replaced.
+                        removalLock.readLock().lock();
                         try
                         {
-                            // If the element has already been removed from
-                            // purgatory do nothing
-                            if (!purgatory.containsKey(pe.key()))
+                            // Ignore events that have been removed or superseded.
+                            if (purgatory.get(pe.key()) != pe)
                             {
                                 return;
                             }
@@ -139,15 +137,15 @@ public abstract class AbstractDiskCache<K, V>
                             {
                                 updateWithEventLogging( element );
                             }
+
+                            // A newer update may have replaced this entry while
+                            // the old element was being written.
+                            purgatory.remove(element.key(), pe);
                         }
                         finally
                         {
-                            removeAllLock.readLock().unlock();
+                            removalLock.readLock().unlock();
                         }
-
-                        // After the update has completed, it is safe to
-                        // remove the element from purgatory.
-                        purgatory.remove( element.key() );
                     }
                 }
                 else
@@ -241,10 +239,9 @@ public abstract class AbstractDiskCache<K, V>
     private final AtomicLong purgHits = new AtomicLong();
 
     /**
-     * We lock here, so that we cannot get an update after a remove all. an individual removal locks
-     * the item.
+     * Prevents in-flight writes from completing after an individual removal or a remove all.
      */
-    private final ReentrantReadWriteLock removeAllLock = new ReentrantReadWriteLock();
+    private final ReentrantReadWriteLock removalLock = new ReentrantReadWriteLock();
 
     /**
      * Constructs the abstract disk cache, create event queues and purgatory. Child classes should
@@ -485,7 +482,7 @@ public abstract class AbstractDiskCache<K, V>
 
         // we need this so we can stop the updates from happening after a
         // remove all
-        removeAllLock.writeLock().lock();
+        removalLock.writeLock().lock();
         try
         {
             synchronized (this)
@@ -495,7 +492,7 @@ public abstract class AbstractDiskCache<K, V>
         }
         finally
         {
-            removeAllLock.writeLock().unlock();
+            removalLock.writeLock().unlock();
         }
     }
 
@@ -519,30 +516,23 @@ public abstract class AbstractDiskCache<K, V>
     public final boolean remove( final K key )
         throws IOException
     {
-        // I'm getting the object, so I can lock on the element
-        // Remove element from purgatory if it is there
-        final PurgatoryElement<K, V> pe = purgatory.remove( key );
-        boolean present;
-
-        if ( pe != null )
+        removalLock.writeLock().lock();
+        try
         {
-            synchronized ( pe.cacheElement() )
+            final PurgatoryElement<K, V> pe = purgatory.remove(key);
+            if (pe != null)
             {
-                // no way to remove from queue, just make sure it doesn't get on
-                // disk and then removed right afterwards
-                pe.setSpoolable( false );
-
-                // Remove from persistent store immediately
-                present = removeWithEventLogging( key );
+                pe.setSpoolable(false);
             }
-        }
-        else
-        {
-            // Remove from persistent store immediately
-            present = removeWithEventLogging( key );
-        }
 
-        return present;
+            // All earlier writes have finished, and queued events can no longer
+            // restore the removed entry.
+            return removeWithEventLogging(key);
+        }
+        finally
+        {
+            removalLock.writeLock().unlock();
+        }
     }
 
     /**
