@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -32,6 +33,12 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import org.apache.commons.jcs4.TestLogConfigurationUtil;
 import org.apache.commons.jcs4.auxiliary.disk.behavior.IDiskCacheAttributes;
@@ -40,8 +47,11 @@ import org.apache.commons.jcs4.engine.CacheElement;
 import org.apache.commons.jcs4.engine.CacheStatus;
 import org.apache.commons.jcs4.engine.ElementAttributes;
 import org.apache.commons.jcs4.engine.behavior.ICacheElement;
+import org.apache.commons.jcs4.engine.behavior.ICacheEventQueue.QueueType;
 import org.apache.commons.jcs4.engine.behavior.IElementAttributes;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Tests for the abstract disk cache. It's largely tested by actual instances. */
 class AbstractDiskCacheUnitTest
@@ -171,6 +181,68 @@ class AbstractDiskCacheUnitTest
     }
 
     /**
+     * Disk cache that pauses an old write while a replacement is queued.
+     */
+    private static class BlockingDiskCache extends AbstractDiskCacheTestInstance<String, String>
+    {
+        private final CountDownLatch updateStarted = new CountDownLatch(1);
+        private final CountDownLatch releaseUpdate = new CountDownLatch(1);
+        private final CountDownLatch barrierReached = new CountDownLatch(1);
+
+        /**
+         * Constructs a cache with a single writer for predictable event ordering.
+         *
+         * @param attributes the disk cache attributes
+         */
+        BlockingDiskCache(final IndexedDiskCacheAttributes attributes)
+        {
+            super(attributes);
+        }
+
+        @Override
+        protected void processUpdate(final ICacheElement<String, String> element) throws IOException
+        {
+            if ("old".equals(element.value()))
+            {
+                updateStarted.countDown();
+                try
+                {
+                    if (!releaseUpdate.await(10, TimeUnit.SECONDS))
+                    {
+                        throw new IOException("Timed out waiting to release the old write");
+                    }
+                }
+                catch (final InterruptedException e)
+                {
+                    Thread.currentThread().interrupt();
+                    throw new IOException(e);
+                }
+            }
+            super.processUpdate(element);
+            if ("barrier".equals(element.key()))
+            {
+                barrierReached.countDown();
+            }
+        }
+    }
+
+    /**
+     * Creates a cache whose first write can be held while another operation runs.
+     *
+     * @param cacheName the unique cache name
+     * @param maxPurgatorySize the write buffer size, or -1 for an unbounded buffer
+     * @return the cache
+     */
+    private static BlockingDiskCache newBlockingDiskCache(final String cacheName, final int maxPurgatorySize)
+    {
+        final IndexedDiskCacheAttributes attributes = new IndexedDiskCacheAttributes();
+        attributes.setCacheName(cacheName);
+        attributes.setEventQueueType(QueueType.SINGLE);
+        attributes.setMaxPurgatorySize(maxPurgatorySize);
+        return new BlockingDiskCache(attributes);
+    }
+
+    /**
      * Verify that alive is set to false..
      *
      * @throws IOException
@@ -199,6 +271,72 @@ class AbstractDiskCacheUnitTest
         // VERIFY
         assertFalse( diskCache.isAlive(), "disk cache should not be alive." );
         assertEquals( CacheStatus.DISPOSED, diskCache.getStatus(), "Status should be disposed" );
+    }
+
+    /**
+     * Verifies that completing an old write does not discard its queued replacement.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {-1, 5000})
+    void testPendingUpdateRetainsReplacement(final int maxPurgatorySize) throws Exception
+    {
+        final String cacheName = "testPendingUpdateRetainsReplacement" + maxPurgatorySize;
+        final BlockingDiskCache diskCache = newBlockingDiskCache(cacheName, maxPurgatorySize);
+        try
+        {
+            diskCache.update(new CacheElement<>(cacheName, "key", "old"));
+            assertTrue(diskCache.updateStarted.await(10, TimeUnit.SECONDS));
+            diskCache.update(new CacheElement<>(cacheName, "key", "new"));
+            diskCache.releaseUpdate.countDown();
+            diskCache.update(new CacheElement<>(cacheName, "barrier", "barrier"));
+            assertTrue(diskCache.barrierReached.await(10, TimeUnit.SECONDS));
+            assertEquals("new", diskCache.get("key").value());
+            assertEquals("new", diskCache.map.get("key").value());
+        }
+        finally
+        {
+            diskCache.releaseUpdate.countDown();
+            diskCache.dispose();
+        }
+    }
+
+    /**
+     * Verifies that removal waits for an old write even after its queued entry is replaced.
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {-1, 5000})
+    void testRemoveWaitsForReplacedPendingUpdate(final int maxPurgatorySize) throws Exception
+    {
+        final String cacheName = "testRemoveWaitsForReplacedPendingUpdate" + maxPurgatorySize;
+        final BlockingDiskCache diskCache = newBlockingDiskCache(cacheName, maxPurgatorySize);
+        final ExecutorService executor = Executors.newSingleThreadExecutor();
+        try
+        {
+            diskCache.update(new CacheElement<>(cacheName, "key", "old"));
+            assertTrue(diskCache.updateStarted.await(10, TimeUnit.SECONDS));
+            diskCache.update(new CacheElement<>(cacheName, "key", "new"));
+            final CountDownLatch removalStarted = new CountDownLatch(1);
+            final Future<Boolean> removal = executor.submit(() -> {
+                removalStarted.countDown();
+                return diskCache.remove("key");
+            });
+            assertTrue(removalStarted.await(10, TimeUnit.SECONDS));
+            assertThrows(TimeoutException.class, () -> removal.get(100, TimeUnit.MILLISECONDS),
+                    "Removal must wait for the old write to finish");
+            diskCache.releaseUpdate.countDown();
+            removal.get(10, TimeUnit.SECONDS);
+            diskCache.update(new CacheElement<>(cacheName, "barrier", "barrier"));
+            assertTrue(diskCache.barrierReached.await(10, TimeUnit.SECONDS));
+            assertNull(diskCache.get("key"));
+            assertNull(diskCache.map.get("key"));
+        }
+        finally
+        {
+            diskCache.releaseUpdate.countDown();
+            executor.shutdownNow();
+            assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS));
+            diskCache.dispose();
+        }
     }
 
     /**
