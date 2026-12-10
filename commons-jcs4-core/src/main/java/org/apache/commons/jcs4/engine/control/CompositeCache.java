@@ -76,6 +76,9 @@ public class CompositeCache<K, V>
     /** Log instance */
     private static final Log log = Log.getLog(CompositeCache.class);
 
+    /** Number of striped locks used to serialize concurrent putSafe operations per key. */
+    private static final int PUT_SAFE_LOCK_STRIPES = 64;
+
     /**
      * EventQueue for handling element events. Lazy initialized. One for each region. To be more efficient, the manager
      * should pass a shared queue in.
@@ -126,6 +129,9 @@ public class CompositeCache<K, V>
 
     private ScheduledFuture<?> future;
 
+    /** Striped locks used to serialize concurrent putSafe operations per key. */
+    private final Object[] putSafeLocks = new Object[PUT_SAFE_LOCK_STRIPES];
+
     /**
      * Constructor for the Cache object
      *
@@ -143,6 +149,10 @@ public class CompositeCache<K, V>
         this.hitCountAux = new AtomicLong();
         this.missCountNotFound = new AtomicLong();
         this.missCountExpired = new AtomicLong();
+        for (int i = 0; i < putSafeLocks.length; i++)
+        {
+            putSafeLocks[i] = new Object();
+        }
 
         createMemoryCache(cattr);
 
@@ -1613,6 +1623,32 @@ public class CompositeCache<K, V>
                 default: // CACHE_HUB
                     break;
             }
+        }
+    }
+
+    /**
+     * Atomically checks whether an entry already exists for the element's key and, if absent,
+     * puts the element into the cache.
+     *
+     * @param cacheElement The element to store if no entry currently exists for its key.
+     * @return {@code true} if the element was stored, or {@code false} if an entry already existed.
+     * @throws IOException if updating the memory or auxiliary caches fails.
+     * @since 4.0
+     */
+    public boolean updateIfAbsent(final ICacheElement<K, V> cacheElement)
+        throws IOException
+    {
+        Objects.requireNonNull(cacheElement, "cacheElement");
+        final K key = Objects.requireNonNull(cacheElement.key(), "cacheElement.key()");
+        final Object lock = putSafeLocks[Math.floorMod(key.hashCode(), putSafeLocks.length)];
+        synchronized (lock)
+        {
+            if (get(key) != null)
+            {
+                return false;
+            }
+            update(cacheElement);
+            return true;
         }
     }
 }
