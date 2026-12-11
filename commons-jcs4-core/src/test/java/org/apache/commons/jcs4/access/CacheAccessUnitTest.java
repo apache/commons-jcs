@@ -24,16 +24,28 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.apache.commons.jcs4.JCS;
 import org.apache.commons.jcs4.access.exception.CacheException;
+import org.apache.commons.jcs4.access.exception.InvalidArgumentException;
+import org.apache.commons.jcs4.engine.CacheElement;
 import org.apache.commons.jcs4.engine.CompositeCacheAttributes;
 import org.apache.commons.jcs4.engine.ElementAttributes;
 import org.apache.commons.jcs4.engine.TestCompositeCacheAttributes;
@@ -285,6 +297,108 @@ class CacheAccessUnitTest
 
         final String returnedValue2 = access.get( key );
         assertEquals( value, returnedValue2, "Wrong value returned.  Should still be the original." );
+    }
+
+    /**
+     * Verify that concurrent putSafe calls for the same key allow only one winner.
+     *
+     * @throws Exception if an unexpected error occurs
+     */
+    @Test
+    void testPutSafeConcurrent()
+        throws Exception
+    {
+        final int threads = 6;
+        final int rounds = 200;
+        final ExecutorService executor = Executors.newFixedThreadPool( threads );
+        try
+        {
+            for ( int round = 0; round < rounds; round++ )
+            {
+                final String key = "concurrent-putsafe-key-" + round;
+                final CyclicBarrier barrier = new CyclicBarrier( threads );
+                final AtomicInteger successes = new AtomicInteger();
+                final AtomicInteger conflicts = new AtomicInteger();
+                final AtomicReference<String> winningValue = new AtomicReference<>();
+                final List<Future<?>> futures = new ArrayList<>( threads );
+
+                for ( int t = 0; t < threads; t++ )
+                {
+                    final String candidateValue = "val-" + round + "-" + t;
+                    futures.add( executor.submit( () -> {
+                        final CacheAccess<String, String> access = JCS.getInstance( "test" );
+                        barrier.await( 5, TimeUnit.SECONDS );
+                        try
+                        {
+                            access.putSafe( key, candidateValue );
+                            successes.incrementAndGet();
+                            winningValue.set( candidateValue );
+                        }
+                        catch ( final CacheException e )
+                        {
+                            assertTrue( e.getMessage().contains( "[" + key + "]" ),
+                                "Expected duplicate-key CacheException message for key " + key );
+                            conflicts.incrementAndGet();
+                        }
+                        return null;
+                    } ) );
+                }
+
+                for ( final Future<?> future : futures )
+                {
+                    future.get( 10, TimeUnit.SECONDS );
+                }
+
+                assertEquals( 1, successes.get(), "Exactly one putSafe call should succeed for key " + key );
+                assertEquals( threads - 1, conflicts.get(), "All other putSafe calls should fail with CacheException for key " + key );
+                assertEquals( winningValue.get(), JCS.getInstance( "test" ).get( key ), "Cached value should match the single winning putSafe" );
+            }
+        }
+        finally
+        {
+            executor.shutdownNow();
+            assertTrue( executor.awaitTermination( 5, TimeUnit.SECONDS ), "Executor did not terminate cleanly" );
+        }
+    }
+
+    /**
+     * Verify putSafe rejects null key and null value with InvalidArgumentException,
+     * handles Integer.MIN_VALUE hashCode keys, and direct updateIfAbsent validates arguments.
+     *
+     * @throws Exception if an unexpected error occurs
+     */
+    @Test
+    void testPutSafeEdgeCases()
+        throws Exception
+    {
+        final CacheAccess<Object, String> access = JCS.getInstance( "test" );
+        assertThrows( InvalidArgumentException.class, () -> access.putSafe( null, "value" ) );
+        assertThrows( InvalidArgumentException.class, () -> access.putSafe( "putsafe-null-val-key", null ) );
+
+        // Key whose hashCode() == Integer.MIN_VALUE (where Math.abs would remain negative).
+        final Object minHashKey = new Object()
+        {
+            @Override
+            public int hashCode()
+            {
+                return Integer.MIN_VALUE;
+            }
+        };
+        access.putSafe( minHashKey, "min-hash-val" );
+        assertEquals( "min-hash-val", access.get( minHashKey ) );
+        assertThrows( CacheException.class, () -> access.putSafe( minHashKey, "second-val" ) );
+
+        // Direct CompositeCache.updateIfAbsent contract.
+        final var cacheControl = access.getCacheControl();
+        assertThrows( NullPointerException.class, () -> cacheControl.updateIfAbsent( null ) );
+        assertThrows( NullPointerException.class, () -> cacheControl.updateIfAbsent(
+            new CacheElement<>( cacheControl.getCacheName(), null, "v" ) ) );
+        final String directKey = "direct-update-if-absent-key";
+        assertTrue( cacheControl.updateIfAbsent(
+            new CacheElement<>( cacheControl.getCacheName(), directKey, "first" ) ) );
+        assertFalse( cacheControl.updateIfAbsent(
+            new CacheElement<>( cacheControl.getCacheName(), directKey, "second" ) ) );
+        assertEquals( "first", access.get( directKey ) );
     }
 
     /**
