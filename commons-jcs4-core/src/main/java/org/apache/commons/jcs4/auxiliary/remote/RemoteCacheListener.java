@@ -28,6 +28,7 @@ import org.apache.commons.jcs4.auxiliary.remote.behavior.IRemoteCacheAttributes;
 import org.apache.commons.jcs4.auxiliary.remote.behavior.IRemoteCacheConstants;
 import org.apache.commons.jcs4.engine.behavior.ICompositeCacheManager;
 import org.apache.commons.jcs4.engine.behavior.IElementSerializer;
+import org.apache.commons.jcs4.io.JCSObjectInputFilter;
 import org.apache.commons.jcs4.log.Log;
 
 /**
@@ -68,7 +69,7 @@ public class RemoteCacheListener<K, V>
         // calls.
         try
         {
-            UnicastRemoteObject.exportObject( this, irca.getLocalPort() );
+            UnicastRemoteObject.exportObject(this, irca.getLocalPort(), JCSObjectInputFilter.getObjectInputFilter());
         }
         catch ( final RemoteException ex )
         {

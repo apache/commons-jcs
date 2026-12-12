@@ -36,6 +36,7 @@ import org.apache.commons.jcs4.engine.CacheElement;
 import org.apache.commons.jcs4.engine.behavior.ICacheElement;
 import org.apache.commons.jcs4.engine.behavior.ICacheObserver;
 import org.apache.commons.jcs4.engine.behavior.ICacheService;
+import org.apache.commons.jcs4.io.JCSObjectInputFilter;
 
 /**
  * Manual tester.
@@ -166,7 +167,7 @@ public class RemoteCacheClientTester
             // Export this remote object to make it available to receive
             // incoming calls,
             // using an anonymous port.
-            UnicastRemoteObject.exportObject(this, 0);
+            UnicastRemoteObject.exportObject(this, 0, JCSObjectInputFilter.getObjectInputFilter());
         }
         catch ( final ExportException e )
         {

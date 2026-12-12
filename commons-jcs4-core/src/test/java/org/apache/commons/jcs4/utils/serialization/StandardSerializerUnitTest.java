@@ -28,7 +28,7 @@ import java.io.StreamCorruptedException;
 import java.nio.ByteBuffer;
 
 import org.apache.commons.collections4.multiset.HashMultiSet;
-import org.apache.commons.jcs4.io.ObjectInputStreamClassLoaderAware;
+import org.apache.commons.jcs4.io.JCSObjectInputFilter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -49,8 +49,7 @@ class StandardSerializerUnitTest
         throws Exception
     {
         // Override filter expression for ObjectInputFilter
-        System.setProperty(ObjectInputStreamClassLoaderAware.SYSTEM_PROPERTY_SERIALIZATION_FILTER,
-            "!org.apache.commons.collections4.**");
+        JCSObjectInputFilter.setObjectInputFilter("!org.apache.commons.collections4.**");
         this.serializer = new StandardSerializer();
     }
 

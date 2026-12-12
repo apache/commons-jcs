@@ -23,6 +23,9 @@
 	<body>
         <release version="4.0.0" date="YYYY-MM-DD">
             <!-- FIX -->
+            <action dev="tv" type="fix" due-to="Aleksandar Djordjevic">
+               Fix apache/commons-private#226: Apply JCS deserialization filter to RMI client listener 
+            </action>
             <action dev="tv" type="fix" issue="JCS-248" due-to="Thomas Buffagni">
                Unify the handling of thread pools and their lifecycle
             </action>

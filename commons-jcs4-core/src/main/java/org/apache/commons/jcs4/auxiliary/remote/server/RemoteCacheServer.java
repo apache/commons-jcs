@@ -34,6 +34,7 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicLongArray;
 
 import org.apache.commons.jcs4.access.exception.CacheException;
@@ -115,7 +116,7 @@ public class RemoteCacheServer<K, V>
     }
 
     /** Number of puts into the cache. */
-    private int puts;
+    private AtomicLong puts = new AtomicLong();
 
     /** Maps cache name to CacheListeners object. association of listeners (regions). */
     private final transient ConcurrentMap<String, CacheListeners<K, V>> cacheListenersMap =
@@ -732,9 +733,9 @@ public class RemoteCacheServer<K, V>
      * @return puts
      */
     // Currently only intended for use by unit tests
-    int getPutCount()
+    long getPutCount()
     {
-        return puts;
+        return puts.get();
     }
 
     /**
@@ -824,12 +825,11 @@ public class RemoteCacheServer<K, V>
      */
     private void logUpdateInfo( final ICacheElement<K, V> item )
     {
-        // not thread safe, but it doesn't have to be 100% accurate
-        puts++;
+        puts.incrementAndGet();
 
-        if ( log.isInfoEnabled() && puts % logInterval == 0 )
+        if ( log.isInfoEnabled() && puts.get() % logInterval == 0 )
         {
-            log.info( "puts = {0}", puts );
+            log.info( "puts = {0}", puts::get );
         }
 
         log.debug( "In update, put [{0}] in [{1}]",
@@ -1182,24 +1182,7 @@ public class RemoteCacheServer<K, V>
             log.error( "Trouble in Update. requesterId [{0}]", requesterId, e );
         }
 
-        // TODO use JAMON for timing
         log.debug( "put took {0} ms.", timer::getElapsedTime);
-    }
-
-    /**
-     * Puts a cache bean to the remote cache and notifies all listeners which <br>
-     * <ol>
-     * <li>have a different listener id than the originating host;</li>
-     * <li>are currently subscribed to the related cache.</li>
-     * </ol>
-     *
-     * @param item
-     * @throws IOException
-     */
-    public void put( final ICacheElement<K, V> item )
-        throws IOException
-    {
-        update( item );
     }
 
     /**
@@ -1450,6 +1433,12 @@ public class RemoteCacheServer<K, V>
     }
 
     /**
+     * Puts a cache bean to the remote cache and notifies all listeners which <br>
+     * <ol>
+     * <li>have a different listener id than the originating host;</li>
+     * <li>are currently subscribed to the related cache.</li>
+     * </ol>
+     *
      * @param item
      * @throws IOException
      */

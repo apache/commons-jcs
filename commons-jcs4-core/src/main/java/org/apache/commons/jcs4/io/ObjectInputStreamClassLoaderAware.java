@@ -20,7 +20,6 @@ package org.apache.commons.jcs4.io;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.ObjectInputFilter;
 import java.io.ObjectInputStream;
 import java.io.ObjectStreamClass;
 import java.lang.reflect.Proxy;
@@ -36,18 +35,12 @@ import java.lang.reflect.Proxy;
  */
 public class ObjectInputStreamClassLoaderAware extends ObjectInputStream
 {
-    public static final String SYSTEM_PROPERTY_SERIALIZATION_FILTER = "jcs.serialization.class.filter";
-
-    private static final String filter = System.getProperty(
-	SYSTEM_PROPERTY_SERIALIZATION_FILTER,
-        "!org.codehaus.groovy.runtime.**;!org.apache.commons.collections.functors.**;!org.apache.xalan*");
-
     private final ClassLoader classLoader;
 
     public ObjectInputStreamClassLoaderAware(final InputStream in, final ClassLoader classLoader) throws IOException
     {
         super(in);
-        setObjectInputFilter(ObjectInputFilter.Config.createFilter(filter));
+        setObjectInputFilter(JCSObjectInputFilter.getObjectInputFilter());
         this.classLoader = classLoader != null ? classLoader : Thread.currentThread().getContextClassLoader();
     }
 

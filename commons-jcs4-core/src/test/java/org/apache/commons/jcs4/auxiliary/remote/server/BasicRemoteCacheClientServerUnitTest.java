@@ -146,7 +146,7 @@ class BasicRemoteCacheClientServerUnitTest
         final AuxiliaryCache<String, String> cache = remoteCacheManager.getCache(attributes);
 
         // DO WORK
-        final int numPutsPrior = server.getPutCount();
+        final long numPutsPrior = server.getPutCount();
         final ICacheElement<String, String> element = new CacheElement<>(cache.getCacheName(), "key", "value");
         cache.update(element);
         SleepUtil.sleepAtLeast(200);
@@ -182,7 +182,7 @@ class BasicRemoteCacheClientServerUnitTest
         final AuxiliaryCache<String, String> cache = remoteCacheManager.getCache(attributes);
 
         // DO WORK
-        final int numPutsPrior = server.getPutCount();
+        final long numPutsPrior = server.getPutCount();
         final ICacheElement<String, String> element = new CacheElement<>(cache.getCacheName(), "key", "value");
         cache.update(element);
         SleepUtil.sleepAtLeast(50);
@@ -229,7 +229,7 @@ class BasicRemoteCacheClientServerUnitTest
         server.addCacheListener(cache.getCacheName(), listener);
 
         // DO WORK
-        final int numPutsPrior = server.getPutCount();
+        final long numPutsPrior = server.getPutCount();
         final ICacheElement<String, String> element = new CacheElement<>(cache.getCacheName(), "key", "value");
         cache.update(element);
         SleepUtil.sleepAtLeast(50);
@@ -266,7 +266,7 @@ class BasicRemoteCacheClientServerUnitTest
         server.addCacheListener(cache.getCacheName(), listener);
 
         // DO WORK
-        final int numPutsPrior = server.getPutCount();
+        final long numPutsPrior = server.getPutCount();
         final int numToPut = 100;
         for ( int i = 0; i < numToPut; i++ )
         {
