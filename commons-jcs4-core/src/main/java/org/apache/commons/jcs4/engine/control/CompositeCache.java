@@ -37,6 +37,8 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -130,7 +132,7 @@ public class CompositeCache<K, V>
     private ScheduledFuture<?> future;
 
     /** Striped locks used to serialize concurrent putSafe operations per key. */
-    private final Object[] putSafeLocks = new Object[PUT_SAFE_LOCK_STRIPES];
+    private final Lock[] putSafeLocks = new Lock[PUT_SAFE_LOCK_STRIPES];
 
     /**
      * Constructor for the Cache object
@@ -151,7 +153,7 @@ public class CompositeCache<K, V>
         this.missCountExpired = new AtomicLong();
         for (int i = 0; i < putSafeLocks.length; i++)
         {
-            putSafeLocks[i] = new Object();
+            putSafeLocks[i] = new ReentrantLock();
         }
 
         createMemoryCache(cattr);
@@ -1629,6 +1631,9 @@ public class CompositeCache<K, V>
     /**
      * Atomically checks whether an entry already exists for the element's key and, if absent,
      * puts the element into the cache.
+     * <p>
+     * Note that the existence check uses {@link #get(Object)} and may therefore query configured
+     * auxiliary caches (such as disk, JDBC, lateral, or remote caches) before updating.
      *
      * @param cacheElement The element to store if no entry currently exists for its key.
      * @return {@code true} if the element was stored, or {@code false} if an entry already existed.
@@ -1640,8 +1645,9 @@ public class CompositeCache<K, V>
     {
         Objects.requireNonNull(cacheElement, "cacheElement");
         final K key = Objects.requireNonNull(cacheElement.key(), "cacheElement.key()");
-        final Object lock = putSafeLocks[Math.floorMod(key.hashCode(), putSafeLocks.length)];
-        synchronized (lock)
+        final Lock lock = putSafeLocks[Math.floorMod(key.hashCode(), putSafeLocks.length)];
+        lock.lock();
+        try
         {
             if (get(key) != null)
             {
@@ -1649,6 +1655,10 @@ public class CompositeCache<K, V>
             }
             update(cacheElement);
             return true;
+        }
+        finally
+        {
+            lock.unlock();
         }
     }
 }
