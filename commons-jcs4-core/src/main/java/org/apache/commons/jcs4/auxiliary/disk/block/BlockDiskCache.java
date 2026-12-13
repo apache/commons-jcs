@@ -31,7 +31,7 @@ import java.util.Set;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.concurrent.locks.StampedLock;
 import java.util.stream.Collectors;
 
 import org.apache.commons.jcs4.auxiliary.disk.AbstractDiskCache;
@@ -74,7 +74,7 @@ public class BlockDiskCache<K, V>
      * Use this lock to synchronize reads and writes to the underlying storage mechanism. We don't
      * need a reentrant lock, since we only lock one level.
      */
-    private final ReentrantReadWriteLock storageLock = new ReentrantReadWriteLock();
+    private final StampedLock storageLock = new StampedLock();
 
     private ScheduledFuture<?> future;
 
@@ -144,7 +144,8 @@ public class BlockDiskCache<K, V>
             log.error("{0}: Not alive and dispose was called, file name: {1}", logCacheName, fileName);
             return;
         }
-        storageLock.writeLock().lock();
+
+        long stamp = storageLock.writeLock();
         try
         {
             // Prevents any interaction with the cache while we're shutting down.
@@ -170,7 +171,7 @@ public class BlockDiskCache<K, V>
         }
         finally
         {
-            storageLock.writeLock().unlock();
+            storageLock.unlockWrite(stamp);
         }
 
         log.info("{0}: Shutdown complete.", logCacheName);
@@ -218,15 +219,14 @@ public class BlockDiskCache<K, V>
     {
         final HashSet<K> keys = new HashSet<>();
 
-        storageLock.readLock().lock();
-
+        long stamp = storageLock.readLock();
         try
         {
             keys.addAll(this.keyStore.keySet());
         }
         finally
         {
-            storageLock.readLock().unlock();
+            storageLock.unlockRead(stamp);
         }
 
         return keys;
@@ -357,7 +357,7 @@ public class BlockDiskCache<K, V>
      * TODO make dispose window configurable.
      */
     @Override
-    public void processDispose()
+    protected void processDispose()
     {
         final Thread t = new Thread(this::disposeInternal, "BlockDiskCache-DisposalThread" );
         t.start();
@@ -399,8 +399,9 @@ public class BlockDiskCache<K, V>
 
         try
         {
-            storageLock.readLock().lock();
-            try {
+            long stamp = storageLock.readLock();
+            try
+            {
                 final int[] ded = this.keyStore.get( key );
                 if ( ded != null )
                 {
@@ -409,7 +410,7 @@ public class BlockDiskCache<K, V>
             }
             finally
             {
-                storageLock.readLock().unlock();
+                storageLock.unlockRead(stamp);
             }
         }
         catch ( final IOException ioe )
@@ -432,17 +433,17 @@ public class BlockDiskCache<K, V>
      *         data in cache matching keys
      */
     @Override
-    public Map<K, ICacheElement<K, V>> processGetMatching( final String pattern )
+    protected Map<K, ICacheElement<K, V>> processGetMatching( final String pattern )
     {
         Set<K> keyArray = null;
-        storageLock.readLock().lock();
+        long stamp = storageLock.readLock();
         try
         {
             keyArray = new HashSet<>(keyStore.keySet());
         }
         finally
         {
-            storageLock.readLock().unlock();
+            storageLock.unlockRead(stamp);
         }
 
         final Set<K> matchingKeys = getKeyMatcher().getMatchingKeysFromArray( pattern, keyArray );
@@ -477,8 +478,7 @@ public class BlockDiskCache<K, V>
         boolean reset = false;
         boolean removed = false;
 
-        storageLock.writeLock().lock();
-
+        long stamp = storageLock.writeLock();
         try
         {
             if (key instanceof String s && s.endsWith(NAME_COMPONENT_DELIMITER))
@@ -501,7 +501,7 @@ public class BlockDiskCache<K, V>
         }
         finally
         {
-            storageLock.writeLock().unlock();
+            storageLock.unlockWrite(stamp);
         }
 
         if ( reset )
@@ -540,8 +540,7 @@ public class BlockDiskCache<K, V>
         int[] old = null;
 
         // make sure this only locks for one particular cache region
-        storageLock.writeLock().lock();
-
+        long stamp = storageLock.writeLock();
         try
         {
             if ( !isAlive() )
@@ -572,7 +571,7 @@ public class BlockDiskCache<K, V>
         }
         finally
         {
-            storageLock.writeLock().unlock();
+            storageLock.unlockWrite(stamp);
         }
 
         log.debug("{0}: Storing element on disk, key: {1}", () -> logCacheName,
@@ -588,10 +587,9 @@ public class BlockDiskCache<K, V>
     {
         log.info("{0}: Resetting cache", logCacheName);
 
+        long stamp = storageLock.writeLock();
         try
         {
-            storageLock.writeLock().lock();
-
             this.keyStore.reset();
 
             if ( dataFile != null )
@@ -605,7 +603,7 @@ public class BlockDiskCache<K, V>
         }
         finally
         {
-            storageLock.writeLock().unlock();
+            storageLock.unlockWrite(stamp);
         }
     }
 
@@ -637,8 +635,7 @@ public class BlockDiskCache<K, V>
         // simply try to read a few. If it works, then the file is probably ok.
         // TODO add more.
 
-        storageLock.readLock().lock();
-
+        long stamp = storageLock.readLock();
         try
         {
             this.keyStore.entrySet().stream()
@@ -667,7 +664,7 @@ public class BlockDiskCache<K, V>
         }
         finally
         {
-            storageLock.readLock().unlock();
+            storageLock.unlockRead(stamp);
         }
 
         return alright;

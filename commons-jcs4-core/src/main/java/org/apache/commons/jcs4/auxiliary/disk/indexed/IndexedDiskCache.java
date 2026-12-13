@@ -30,6 +30,7 @@ import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.Map.Entry;
 import java.util.Set;
 import java.util.concurrent.ConcurrentSkipListSet;
 import java.util.concurrent.ExecutorService;
@@ -38,7 +39,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.concurrent.locks.StampedLock;
+import java.util.stream.Collectors;
 
 import org.apache.commons.jcs4.auxiliary.AbstractAuxiliaryCacheEventLogging;
 import org.apache.commons.jcs4.auxiliary.disk.AbstractDiskCache;
@@ -163,7 +165,6 @@ public class IndexedDiskCache<K, V> extends AbstractDiskCache<K, V>
         public IndexedDiskElementDescriptor put(final K key, final IndexedDiskElementDescriptor value)
         {
             IndexedDiskElementDescriptor oldValue = null;
-
             try
             {
                 oldValue = super.put(key, value);
@@ -188,7 +189,6 @@ public class IndexedDiskCache<K, V> extends AbstractDiskCache<K, V>
         public IndexedDiskElementDescriptor remove(final Object key)
         {
             IndexedDiskElementDescriptor value = null;
-
             try
             {
                 value = super.remove(key);
@@ -288,7 +288,7 @@ public class IndexedDiskCache<K, V> extends AbstractDiskCache<K, V>
     /**
      * Use this lock to synchronize reads and writes to the underlying storage mechanism.
      */
-    protected ReentrantReadWriteLock storageLock = new ReentrantReadWriteLock();
+    protected StampedLock storageLock = new StampedLock();
 
     /**
      * Constructor for the DiskCache object.
@@ -377,21 +377,12 @@ public class IndexedDiskCache<K, V> extends AbstractDiskCache<K, V>
         // reuse the spot
         if (ded != null)
         {
-            storageLock.readLock().lock();
+            adjustBytesFree(ded, true);
 
-            try
+            if (doRecycle.get())
             {
-                adjustBytesFree(ded, true);
-
-                if (doRecycle.get())
-                {
-                    recycle.add(ded);
-                    log.debug("{0}: recycled ded {1}", logCacheName, ded);
-                }
-            }
-            finally
-            {
-                storageLock.readLock().unlock();
+                recycle.add(ded);
+                log.debug("{0}: recycled ded {1}", logCacheName, ded);
             }
         }
     }
@@ -570,7 +561,7 @@ public class IndexedDiskCache<K, V> extends AbstractDiskCache<K, V>
             expectedNextPos = startingPos;
             for (final IndexedDiskElementDescriptor element : defragList)
             {
-                storageLock.writeLock().lock();
+                long stamp = storageLock.writeLock();
                 try
                 {
                     IndexedDiskElementDescriptor newDed = element;
@@ -582,7 +573,7 @@ public class IndexedDiskCache<K, V> extends AbstractDiskCache<K, V>
                 }
                 finally
                 {
-                    storageLock.writeLock().unlock();
+                    storageLock.unlockWrite(stamp);
                 }
             }
 
@@ -676,15 +667,14 @@ public class IndexedDiskCache<K, V> extends AbstractDiskCache<K, V>
                 log.info("{0}: Optimizing file. removeCount [{1}] OptimizeAtRemoveCount [{2}]",
                         logCacheName, removeCount, optRemoveCount);
 
-                storageLock.writeLock().lock();
-
+                long stamp = storageLock.writeLock();
                 try
                 {
                     optimizationExecutor.execute(this::optimizeFile);
                 }
                 finally
                 {
-                    storageLock.writeLock().unlock();
+                    storageLock.unlockWrite(stamp);
                 }
             }
         }
@@ -746,8 +736,7 @@ public class IndexedDiskCache<K, V> extends AbstractDiskCache<K, V>
     {
         long size = 0;
 
-        storageLock.readLock().lock();
-
+        long stamp = storageLock.readLock();
         try
         {
             if (dataFile != null)
@@ -757,7 +746,7 @@ public class IndexedDiskCache<K, V> extends AbstractDiskCache<K, V>
         }
         finally
         {
-            storageLock.readLock().unlock();
+            storageLock.unlockRead(stamp);
         }
 
         return size;
@@ -796,15 +785,14 @@ public class IndexedDiskCache<K, V> extends AbstractDiskCache<K, V>
     {
         final HashSet<K> keys = new HashSet<>();
 
-        storageLock.readLock().lock();
-
+        long stamp = storageLock.readLock();
         try
         {
             keys.addAll(this.keyHash.keySet());
         }
         finally
         {
-            storageLock.readLock().unlock();
+            storageLock.unlockRead(stamp);
         }
 
         return keys;
@@ -997,8 +985,7 @@ public class IndexedDiskCache<K, V> extends AbstractDiskCache<K, V>
     {
         log.debug("{0}: Loading keys for {1}", () -> logCacheName, () -> keyFile.toString());
 
-        storageLock.writeLock().lock();
-
+        long stamp = storageLock.writeLock();
         try
         {
             // clear a key map to use.
@@ -1028,7 +1015,7 @@ public class IndexedDiskCache<K, V> extends AbstractDiskCache<K, V>
         }
         finally
         {
-            storageLock.writeLock().unlock();
+            storageLock.unlockWrite(stamp);
         }
     }
 
@@ -1061,8 +1048,7 @@ public class IndexedDiskCache<K, V> extends AbstractDiskCache<K, V>
         // CREATE SNAPSHOT
         Collection<IndexedDiskElementDescriptor> defragList = null;
 
-        storageLock.writeLock().lock();
-
+        long stamp = storageLock.writeLock();
         try
         {
             queueInput.set(true);
@@ -1072,7 +1058,7 @@ public class IndexedDiskCache<K, V> extends AbstractDiskCache<K, V>
         }
         finally
         {
-            storageLock.writeLock().unlock();
+            storageLock.unlockWrite(stamp);
         }
 
         // Defrag the file outside of the write lock. This allows a move to be made,
@@ -1080,8 +1066,7 @@ public class IndexedDiskCache<K, V> extends AbstractDiskCache<K, V>
         long expectedNextPos = defragFile(defragList, 0);
 
         // ADD THE QUEUED ITEMS to the end and then truncate
-        storageLock.writeLock().lock();
-
+        stamp = storageLock.writeLock();
         try
         {
             try
@@ -1111,7 +1096,7 @@ public class IndexedDiskCache<K, V> extends AbstractDiskCache<K, V>
         }
         finally
         {
-            storageLock.writeLock().unlock();
+            storageLock.unlockWrite(stamp);
         }
 
         log.info("{0}: Finished #{1}, Optimization took {2}",
@@ -1130,8 +1115,6 @@ public class IndexedDiskCache<K, V> extends AbstractDiskCache<K, V>
      */
     private boolean performGroupRemoval(final GroupId key)
     {
-        boolean removed = false;
-
         // remove all keys of the same name group.
         final List<K> itemsToRemove = new LinkedList<>();
 
@@ -1145,16 +1128,19 @@ public class IndexedDiskCache<K, V> extends AbstractDiskCache<K, V>
         }
 
         // remove matches.
+        int removedItems = 0;
         for (final K fullKey : itemsToRemove)
         {
             // Don't add to recycle bin here
             // https://issues.apache.org/jira/browse/JCS-67
-            performSingleKeyRemoval(fullKey);
-            removed = true;
-            // TODO this needs to update the remove count separately
+            if (performSingleKeyRemoval(fullKey))
+            {
+                removedItems++;
+            }
         }
+        removeCount.addAndGet(removedItems);
 
-        return removed;
+        return removedItems > 0;
     }
 
     /**
@@ -1169,8 +1155,6 @@ public class IndexedDiskCache<K, V> extends AbstractDiskCache<K, V>
      */
     private boolean performPartialKeyRemoval(final String key)
     {
-        boolean removed = false;
-
         // remove all keys of the same name hierarchy.
         final List<K> itemsToRemove = new ArrayList<>();
 
@@ -1183,16 +1167,19 @@ public class IndexedDiskCache<K, V> extends AbstractDiskCache<K, V>
         }
 
         // remove matches.
+        int removedItems = 0;
         for (final K fullKey : itemsToRemove)
         {
             // Don't add to recycle bin here
             // https://issues.apache.org/jira/browse/JCS-67
-            performSingleKeyRemoval(fullKey);
-            removed = true;
-            // TODO this needs to update the remove count separately
+            if (performSingleKeyRemoval(fullKey))
+            {
+                removedItems++;
+            }
         }
+        removeCount.addAndGet(removedItems);
 
-        return removed;
+        return removedItems > 0;
     }
 
     /**
@@ -1224,7 +1211,7 @@ public class IndexedDiskCache<K, V> extends AbstractDiskCache<K, V>
      * TODO make dispose window configurable.
      */
     @Override
-    public void processDispose()
+    protected void processDispose()
     {
         final ICacheEvent<String> cacheEvent = createICacheEvent(getCacheName(), "none",
                 CacheEventType.DISPOSE_EVENT, this::getEventLoggingExtraInfo);
@@ -1272,14 +1259,14 @@ public class IndexedDiskCache<K, V> extends AbstractDiskCache<K, V>
         ICacheElement<K, V> object = null;
         try
         {
-            storageLock.readLock().lock();
+            long stamp = storageLock.readLock();
             try
             {
                 object = readElement(key);
             }
             finally
             {
-                storageLock.readLock().unlock();
+                storageLock.unlockRead(stamp);
             }
 
             if (object != null)
@@ -1304,31 +1291,29 @@ public class IndexedDiskCache<K, V> extends AbstractDiskCache<K, V>
      *         data in cache matching keys
      */
     @Override
-    public Map<K, ICacheElement<K, V>> processGetMatching(final String pattern)
+    protected Map<K, ICacheElement<K, V>> processGetMatching(final String pattern)
     {
-        final Map<K, ICacheElement<K, V>> elements = new HashMap<>();
         Set<K> keyArray = null;
-        storageLock.readLock().lock();
+        long stamp = storageLock.readLock();
         try
         {
             keyArray = new HashSet<>(keyHash.keySet());
         }
         finally
         {
-            storageLock.readLock().unlock();
+            storageLock.unlockRead(stamp);
         }
 
         final Set<K> matchingKeys = getKeyMatcher().getMatchingKeysFromArray(pattern, keyArray);
 
-        for (final K key : matchingKeys)
-        {
-            final ICacheElement<K, V> element = processGet(key);
-            if (element != null)
-            {
-                elements.put(key, element);
-            }
-        }
-        return elements;
+        return matchingKeys.stream()
+                .collect(Collectors.toMap(
+                        key -> key,
+                        this::processGet)).entrySet().stream()
+                    .filter(entry -> entry.getValue() != null)
+                    .collect(Collectors.toMap(
+                            Entry::getKey,
+                            Entry::getValue));
     }
 
     /**
@@ -1354,10 +1339,9 @@ public class IndexedDiskCache<K, V> extends AbstractDiskCache<K, V>
         }
 
         boolean removed = false;
+        long stamp = storageLock.writeLock();
         try
         {
-            storageLock.writeLock().lock();
-
             if (key instanceof String s && s.endsWith(NAME_COMPONENT_DELIMITER))
             {
                 removed = performPartialKeyRemoval(s);
@@ -1373,7 +1357,7 @@ public class IndexedDiskCache<K, V> extends AbstractDiskCache<K, V>
         }
         finally
         {
-            storageLock.writeLock().unlock();
+            storageLock.unlockWrite(stamp);
         }
 
         // this increments the remove count.
@@ -1390,7 +1374,7 @@ public class IndexedDiskCache<K, V> extends AbstractDiskCache<K, V>
      * Remove all the items from the disk cache by resetting everything.
      */
     @Override
-    public void processRemoveAll()
+    protected void processRemoveAll()
     {
         final ICacheEvent<String> cacheEvent =
                 createICacheEvent(getCacheName(), "all", CacheEventType.REMOVEALL_EVENT,
@@ -1435,7 +1419,7 @@ public class IndexedDiskCache<K, V> extends AbstractDiskCache<K, V>
             final byte[] data = getElementSerializer().serialize(ce);
 
             // make sure this only locks for one particular cache region
-            storageLock.writeLock().lock();
+            long stamp = storageLock.writeLock();
             try
             {
                 old = keyHash.get(ce.key());
@@ -1486,7 +1470,7 @@ public class IndexedDiskCache<K, V> extends AbstractDiskCache<K, V>
             }
             finally
             {
-                storageLock.writeLock().unlock();
+                storageLock.unlockWrite(stamp);
             }
 
             log.debug("{0}: Put to file: {1}, key: {2}, position: {3}, size: {4}",
@@ -1544,10 +1528,9 @@ public class IndexedDiskCache<K, V> extends AbstractDiskCache<K, V>
     {
         log.info("{0}: Resetting cache", logCacheName);
 
+        long stamp = storageLock.writeLock();
         try
         {
-            storageLock.writeLock().lock();
-
             if (dataFile != null)
             {
                 dataFile.close();
@@ -1575,7 +1558,7 @@ public class IndexedDiskCache<K, V> extends AbstractDiskCache<K, V>
         }
         finally
         {
-            storageLock.writeLock().unlock();
+            storageLock.unlockWrite(stamp);
         }
     }
 
