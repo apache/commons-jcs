@@ -3,8 +3,7 @@ package org.apache.commons.jcs4.utils.struct;
 import java.util.Arrays;
 import java.util.Iterator;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.concurrent.locks.Lock;
-import java.util.concurrent.locks.ReentrantLock;
+import java.util.concurrent.locks.StampedLock;
 
 /*
  * Licensed to the Apache Software Foundation (ASF) under one
@@ -47,7 +46,7 @@ public class DoubleLinkedList<T extends DoubleLinkedListNode>
     private int[] size;
 
     /** The locks */
-    private final Lock[] lock;
+    private final StampedLock[] lock;
 
     /** LRU double linked list head node */
     private DoubleLinkedListNode[] first;
@@ -64,7 +63,7 @@ public class DoubleLinkedList<T extends DoubleLinkedListNode>
     {
         this.shards = shards;
         this.size = new int[shards];
-        this.lock = new Lock[shards];
+        this.lock = new StampedLock[shards];
         this.first = new DoubleLinkedListNode[shards];
         this.last = new DoubleLinkedListNode[shards];
 
@@ -74,7 +73,7 @@ public class DoubleLinkedList<T extends DoubleLinkedListNode>
             last[i] = new DoubleLinkedListNode(i);
             first[i].next = this.last[i];
             last[i].prev = this.first[i];
-            lock[i] = new ReentrantLock();
+            lock[i] = new StampedLock();
             size[i] = 0;
         }
     }
@@ -109,14 +108,16 @@ public class DoubleLinkedList<T extends DoubleLinkedListNode>
     public void addFirst(final T me)
     {
         int shard = me.getShard();
-        lock[shard].lock();
+        long stamp = lock[shard].tryOptimisticRead();
+        if (me.prev == first[shard] && first[shard].next == me && lock[shard].validate(stamp))
+        {
+            // already first
+            return;
+        }
+
+        stamp = lock[shard].writeLock();
         try
         {
-            if (me.prev == first[shard] && first[shard].next == me)
-            {
-                // already first
-                return;
-            }
             me.prev = first[shard];
             me.next = first[shard].next;
             first[shard].next.prev = me;
@@ -125,7 +126,7 @@ public class DoubleLinkedList<T extends DoubleLinkedListNode>
         }
         finally
         {
-            lock[shard].unlock();
+            lock[shard].unlockWrite(stamp);
         }
     }
 
@@ -137,14 +138,16 @@ public class DoubleLinkedList<T extends DoubleLinkedListNode>
     public void addLast(final T me)
     {
         int shard = me.getShard();
-        lock[shard].lock();
+        long stamp = lock[shard].tryOptimisticRead();
+        if (me.next == last[shard] && last[shard].prev == me && lock[shard].validate(stamp))
+        {
+            // already last
+            return;
+        }
+
+        stamp = lock[shard].writeLock();
         try
         {
-            if (me.next == last[shard] && last[shard].prev == me)
-            {
-                // already last
-                return;
-            }
             me.next = last[shard];
             me.prev = last[shard].prev;
             last[shard].prev.next = me;
@@ -153,7 +156,7 @@ public class DoubleLinkedList<T extends DoubleLinkedListNode>
         }
         finally
         {
-            lock[shard].unlock();
+            lock[shard].unlockWrite(stamp);
         }
     }
 
@@ -184,7 +187,7 @@ public class DoubleLinkedList<T extends DoubleLinkedListNode>
         int shard = ThreadLocalRandom.current().nextInt(shards);
         for (int i = 0; i < shards; i++)
         {
-            lock[shard].lock();
+            long stamp = lock[shard].readLock();
             try
             {
                 @SuppressWarnings({"unchecked"}) // Don't know how to resolve this with generics
@@ -196,7 +199,7 @@ public class DoubleLinkedList<T extends DoubleLinkedListNode>
             }
             finally
             {
-                lock[shard].unlock();
+                lock[shard].unlockRead(stamp);
             }
 
             shard = ++shard % shards;
@@ -216,7 +219,7 @@ public class DoubleLinkedList<T extends DoubleLinkedListNode>
         int shard = ThreadLocalRandom.current().nextInt(shards);
         for (int i = 0; i < shards; i++)
         {
-            lock[shard].lock();
+            long stamp = lock[shard].readLock();
             try
             {
                 @SuppressWarnings({"unchecked"}) // Don't know how to resolve this with generics
@@ -228,7 +231,7 @@ public class DoubleLinkedList<T extends DoubleLinkedListNode>
             }
             finally
             {
-                lock[shard].unlock();
+                lock[shard].unlockRead(stamp);
             }
 
             shard = ++shard % shards;
@@ -245,14 +248,16 @@ public class DoubleLinkedList<T extends DoubleLinkedListNode>
     public void makeFirst(final T ln)
     {
         int shard = ln.getShard();
-        lock[shard].lock();
+        long stamp = lock[shard].tryOptimisticRead();
+        if (ln.prev == first[shard] && first[shard].next == ln && lock[shard].validate(stamp))
+        {
+            // already first
+            return;
+        }
+
+        stamp = lock[shard].writeLock();
         try
         {
-            if (ln.prev == first[shard] && first[shard].next == ln)
-            {
-                // already first
-                return;
-            }
             if (ln.prev == null || ln.next == null)
             {
                 size[shard]++;
@@ -269,7 +274,7 @@ public class DoubleLinkedList<T extends DoubleLinkedListNode>
         }
         finally
         {
-            lock[shard].unlock();
+            lock[shard].unlockWrite(stamp);
         }
     }
 
@@ -281,14 +286,16 @@ public class DoubleLinkedList<T extends DoubleLinkedListNode>
     public void makeLast(final T ln)
     {
         int shard = ln.getShard();
-        lock[shard].lock();
+        long stamp = lock[shard].tryOptimisticRead();
+        if (ln.next == last[shard] && last[shard].prev == ln && lock[shard].validate(stamp))
+        {
+            // already last
+            return;
+        }
+
+        stamp = lock[shard].writeLock();
         try
         {
-            if (ln.next == last[shard] && last[shard].prev == ln)
-            {
-                // already last
-                return;
-            }
             if (ln.prev == null || ln.next == null)
             {
                 size[shard]++;
@@ -305,7 +312,7 @@ public class DoubleLinkedList<T extends DoubleLinkedListNode>
         }
         finally
         {
-            lock[shard].unlock();
+            lock[shard].unlockWrite(stamp);
         }
     }
 
@@ -319,14 +326,15 @@ public class DoubleLinkedList<T extends DoubleLinkedListNode>
     {
         log.debug("removing node");
         int shard = me.getShard();
-        lock[shard].lock();
+        long stamp = lock[shard].tryOptimisticRead();
+        if (me.prev == null || me.next == null && lock[shard].validate(stamp))
+        {
+            return false;
+        }
+
+        stamp = lock[shard].writeLock();
         try
         {
-            if (me.prev == null || me.next == null)
-            {
-                return false;
-            }
-
             me.prev.next = me.next;
             me.next.prev = me.prev;
             size[shard]--;
@@ -336,7 +344,7 @@ public class DoubleLinkedList<T extends DoubleLinkedListNode>
         }
         finally
         {
-            lock[shard].unlock();
+            lock[shard].unlockWrite(stamp);
         }
 
         return true;
@@ -349,7 +357,7 @@ public class DoubleLinkedList<T extends DoubleLinkedListNode>
     {
         for (int i = 0; i < shards; i++)
         {
-            lock[i].lock();
+            long stamp = lock[i].writeLock();
             try
             {
                 DoubleLinkedListNode me = first[i].next;
@@ -366,7 +374,7 @@ public class DoubleLinkedList<T extends DoubleLinkedListNode>
             }
             finally
             {
-                lock[i].unlock();
+                lock[i].unlockWrite(stamp);
             }
         }
     }
@@ -422,7 +430,7 @@ public class DoubleLinkedList<T extends DoubleLinkedListNode>
 
                 boolean rollover = false;
 
-                lock[shard].lock();
+                long stamp = lock[shard].readLock();
                 try
                 {
                     if (runner.next == null)
@@ -437,7 +445,7 @@ public class DoubleLinkedList<T extends DoubleLinkedListNode>
                 }
                 finally
                 {
-                    lock[shard].unlock();
+                    lock[shard].unlockRead(stamp);
                 }
 
                 if (rollover)
@@ -457,14 +465,14 @@ public class DoubleLinkedList<T extends DoubleLinkedListNode>
             @Override
             public synchronized T next()
             {
-                lock[shard].lock();
+                long stamp = lock[shard].readLock();
                 try
                 {
                     runner = (T) runner.next;
                 }
                 finally
                 {
-                    lock[shard].unlock();
+                    lock[shard].unlockRead(stamp);
                 }
                 return runner;
             }
