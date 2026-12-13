@@ -132,9 +132,9 @@ public abstract class AbstractAuxiliaryCacheMonitor extends Thread
             if ( allright.get() )
             {
                 // Failure driven mode.
+                lock.lock();
                 try
                 {
-                    lock.lock();
                     trigger.await();
                     // wake up only if there is an error.
                 }
@@ -190,9 +190,9 @@ public abstract class AbstractAuxiliaryCacheMonitor extends Thread
     // Trigger continuation of loop
     private void signalTrigger()
     {
+        lock.lock();
         try
         {
-            lock.lock();
             trigger.signal();
         }
         finally
