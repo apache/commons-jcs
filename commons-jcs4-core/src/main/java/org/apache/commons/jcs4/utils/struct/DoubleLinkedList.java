@@ -326,15 +326,14 @@ public class DoubleLinkedList<T extends DoubleLinkedListNode>
     {
         log.debug("removing node");
         int shard = me.getShard();
-        long stamp = lock[shard].tryOptimisticRead();
-        if (me.prev == null || me.next == null && lock[shard].validate(stamp))
-        {
-            return false;
-        }
-
-        stamp = lock[shard].writeLock();
+        long stamp = lock[shard].writeLock();
         try
         {
+            if (me.prev == null || me.next == null)
+            {
+                return false;
+            }
+
             me.prev.next = me.next;
             me.next.prev = me.prev;
             size[shard]--;
