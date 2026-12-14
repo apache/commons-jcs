@@ -39,12 +39,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 import org.apache.commons.jcs4.engine.CacheInfo;
-import org.apache.commons.jcs4.engine.behavior.IElementSerializer;
 import org.apache.commons.jcs4.engine.behavior.IShutdownObserver;
 import org.apache.commons.jcs4.log.Log;
-import org.apache.commons.jcs4.utils.discovery.UDPDiscoveryMessage.BroadcastType;
 import org.apache.commons.jcs4.utils.net.HostNameUtil;
-import org.apache.commons.jcs4.utils.serialization.StandardSerializer;
 import org.apache.commons.jcs4.utils.threadpool.PoolConfiguration;
 import org.apache.commons.jcs4.utils.threadpool.PoolConfiguration.WhenBlockedPolicy;
 import org.apache.commons.jcs4.utils.threadpool.ThreadPoolManager;
@@ -82,9 +79,6 @@ public class UDPDiscoveryReceiver
 
     /** Service to get cache names and handle request broadcasts */
     private Consumer<UDPDiscoveryMessage> service;
-
-    /** Serializer */
-    private IElementSerializer serializer = new StandardSerializer();
 
     /** Is it shutdown. */
     private final AtomicBoolean shutdown = new AtomicBoolean();
@@ -205,7 +199,7 @@ public class UDPDiscoveryReceiver
     private void handleMessage(final UDPDiscoveryMessage message)
     {
         // consider comparing ports here instead.
-        if ( message.getRequesterId() == CacheInfo.INSTANCE.listenerId())
+        if ( message.requesterId() == CacheInfo.INSTANCE.listenerId())
         {
             log.debug( "Ignoring message sent from self" );
         }
@@ -214,9 +208,9 @@ public class UDPDiscoveryReceiver
             log.debug( "Process message sent from another" );
             log.debug( "Message = {0}", message );
 
-            if (message.getHost() == null ||
-                message.getMessageType() != BroadcastType.REQUEST &&
-                (message.getCacheNames() == null || message.getCacheNames().isEmpty()) )
+            if (message.host() == null ||
+                message.messageType() != UDPDiscoveryBroadcastType.REQUEST &&
+                (message.cacheNames() == null || message.cacheNames().isEmpty()) )
             {
                 log.debug( "Ignoring invalid message: {0}", message );
             }
@@ -273,25 +267,22 @@ public class UDPDiscoveryReceiver
                         try
                         {
                             log.debug("Received packet from address [{0}]", sourceAddress);
-                            final byte[] bytes = new byte[byteBuffer.limit()];
-                            byteBuffer.get(bytes);
-                            final Object obj = serializer.deSerialize(bytes, null);
+                            UDPDiscoveryMessage msg = UDPDiscoveryMessage.read(byteBuffer);
 
-                            if (obj instanceof UDPDiscoveryMessage msg)
-                            {
-                                // Ensure that the address we're supposed to send to is, indeed, the address
-                                // of the machine on the other end of this connection.  This guards against
-                                // instances where we don't exactly get the right local host address
-                                msg.setHost(sourceAddress.getHostString());
+                            // Ensure that the address we're supposed to send to is, indeed, the address
+                            // of the machine on the other end of this connection.  This guards against
+                            // instances where we don't exactly get the right local host address
+                            UDPDiscoveryMessage newMsg = new UDPDiscoveryMessage(
+                                    msg.messageType(), sourceAddress.getHostString(), msg.port(),
+                                    msg.requesterId(), msg.cacheNames());
 
-                                log.debug( "Read object from address [{0}], object=[{1}]",
-                                        sourceAddress, msg );
+                            log.debug( "Read object from address [{0}], object=[{1}]",
+                                    sourceAddress, msg );
 
-                                pooledExecutor.execute(() -> handleMessage(msg));
-                                log.debug( "Passed handler to executor." );
-                            }
+                            pooledExecutor.execute(() -> handleMessage(newMsg));
+                            log.debug( "Passed handler to executor." );
                         }
-                        catch ( final IOException | ClassNotFoundException e )
+                        catch ( final IOException e )
                         {
                             log.error( "Error receiving multicast packet", e );
                         }
@@ -303,17 +294,6 @@ public class UDPDiscoveryReceiver
                 log.error( "Unexpected exception in UDP receiver.", e );
             }
         } // end while
-    }
-
-    /**
-     * Set the serializer implementation
-     *
-     * @param serializer The serializer to set
-     * @since 3.1
-     */
-    protected void setSerializer(final IElementSerializer serializer)
-    {
-        this.serializer = serializer;
     }
 
     /**

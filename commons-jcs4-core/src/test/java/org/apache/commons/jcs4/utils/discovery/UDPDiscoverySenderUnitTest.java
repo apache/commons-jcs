@@ -27,9 +27,7 @@ import java.util.ArrayList;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
-import org.apache.commons.jcs4.utils.discovery.UDPDiscoveryMessage.BroadcastType;
 import org.apache.commons.jcs4.utils.net.HostNameUtil;
-import org.apache.commons.jcs4.utils.serialization.StandardSerializer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -75,11 +73,10 @@ class UDPDiscoverySenderUnitTest
         futureMsg = new CompletableFuture<>();
         receiver = new UDPDiscoveryReceiver( msg ->
                                                  futureMsg.complete( msg ), null, ADDRESS, PORT );
-        receiver.setSerializer(new StandardSerializer());
         final Thread t = new Thread( receiver );
         t.start();
 
-        sender = new UDPDiscoverySender(null, ADDRESS, PORT, 1, new StandardSerializer());
+        sender = new UDPDiscoverySender(null, ADDRESS, PORT, 1);
     }
 
     /**
@@ -120,8 +117,8 @@ class UDPDiscoverySenderUnitTest
         // VERIFY
         final UDPDiscoveryMessage msg = futureMsg.get(3, TimeUnit.SECONDS);
         assertNotNull( msg, "message not received" );
-        assertEquals( SENDING_PORT, msg.getPort(), "wrong port" );
-        assertEquals( BroadcastType.PASSIVE, msg.getMessageType(), "wrong message type" );
+        assertEquals( SENDING_PORT, msg.port(), "wrong port" );
+        assertEquals( UDPDiscoveryBroadcastType.PASSIVE, msg.messageType(), "wrong message type" );
     }
 
     /**
@@ -143,8 +140,8 @@ class UDPDiscoverySenderUnitTest
         // VERIFY
         final UDPDiscoveryMessage msg = futureMsg.get(3, TimeUnit.SECONDS);
         assertNotNull( msg, "message not received" );
-        assertEquals( SENDING_PORT, msg.getPort(), "wrong port" );
-        assertEquals( BroadcastType.REMOVE, msg.getMessageType(), "wrong message type" );
+        assertEquals( SENDING_PORT, msg.port(), "wrong port" );
+        assertEquals( UDPDiscoveryBroadcastType.REMOVE, msg.messageType(), "wrong message type" );
     }
 
     /**
@@ -162,6 +159,6 @@ class UDPDiscoverySenderUnitTest
         // VERIFY
         final UDPDiscoveryMessage msg = futureMsg.get(3, TimeUnit.SECONDS);
         assertNotNull( msg, "message not received" );
-        assertEquals( BroadcastType.REQUEST, msg.getMessageType(), "wrong message type" );
+        assertEquals( UDPDiscoveryBroadcastType.REQUEST, msg.messageType(), "wrong message type" );
     }
 }

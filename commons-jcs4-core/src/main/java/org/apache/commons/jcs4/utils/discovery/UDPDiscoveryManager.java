@@ -23,7 +23,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
 import org.apache.commons.jcs4.engine.behavior.ICompositeCacheManager;
-import org.apache.commons.jcs4.engine.behavior.IElementSerializer;
 import org.apache.commons.jcs4.engine.behavior.IProvideScheduler;
 import org.apache.commons.jcs4.log.Log;
 
@@ -66,12 +65,11 @@ public class UDPDiscoveryManager
      *
      * @param attributes configuration object
      * @param cacheMgr The Cache Hub
-     * @param serializer The Serializer for UDP packets
      * @return UDPDiscoveryService
      * @since 4.0
      */
     public UDPDiscoveryService getService(UDPDiscoveryAttributes attributes,
-            final ICompositeCacheManager cacheMgr, final IElementSerializer serializer )
+            final ICompositeCacheManager cacheMgr)
     {
         final String key = String.join(":", attributes.udpDiscoveryAddr(),
                 String.valueOf(attributes.udpDiscoveryPort()),
@@ -80,7 +78,7 @@ public class UDPDiscoveryManager
         final UDPDiscoveryService service = services.computeIfAbsent(key, k -> {
             log.info( "Creating service for address:port:servicePort [{0}]", key );
 
-            final UDPDiscoveryService newService = new UDPDiscoveryService(attributes, serializer);
+            final UDPDiscoveryService newService = new UDPDiscoveryService(attributes);
 
             // register for shutdown notification
             cacheMgr.registerShutdownObserver( newService );

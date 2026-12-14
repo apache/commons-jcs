@@ -103,14 +103,10 @@ class LateralTCPDiscoveryListenerUnitTest
         final ArrayList<String> cacheNames = new ArrayList<>();
         cacheNames.add( cacheName );
 
-        final DiscoveredService service = new DiscoveredService();
-        service.setCacheNames( cacheNames );
-        service.setServiceAddress( "localhost" );
-        service.setServicePort( 9999 );
-
+        final DiscoveredService service = new DiscoveredService("localhost", 9999, cacheNames);
         final LateralTCPCacheAttributes lca = new LateralTCPCacheAttributes();
         // used as identifying key by factory
-        lca.setTcpServer( service.getServiceAddress() + ":" + service.getServicePort() );
+        lca.setTcpServer( service.serviceAddress() + ":" + service.servicePort() );
         lca.setCacheName(cacheName);
         final LateralTCPCacheNoWait<String, String> noWait = factory.createCacheNoWait(lca,
                 cacheEventLogger, elementSerializer, keyMatcher);
@@ -215,14 +211,10 @@ class LateralTCPDiscoveryListenerUnitTest
         final ArrayList<String> cacheNames = new ArrayList<>();
         cacheNames.add( cacheName );
 
-        final DiscoveredService service = new DiscoveredService();
-        service.setCacheNames( cacheNames );
-        service.setServiceAddress( "localhost" );
-        service.setServicePort( 9999 );
-
+        final DiscoveredService service = new DiscoveredService("localhost", 9999, cacheNames);
         final LateralTCPCacheAttributes lca = new LateralTCPCacheAttributes();
         // used as identifying key by factory
-        lca.setTcpServer( service.getServiceAddress() + ":" + service.getServicePort() );
+        lca.setTcpServer( service.serviceAddress() + ":" + service.servicePort() );
         lca.setCacheName(cacheName);
         final LateralTCPCacheNoWait<String, String> noWait = factory.createCacheNoWait(lca,
                 cacheEventLogger, elementSerializer, keyMatcher);

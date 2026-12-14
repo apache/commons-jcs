@@ -21,37 +21,42 @@ package org.apache.commons.jcs4.utils.discovery;
 
 import java.io.Serializable;
 import java.time.Instant;
-import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 /**
  * This contains info about a discovered service. These objects are stored in a set in the
  * UDPDiscoveryService.
  */
-public class DiscoveredService
-    implements Serializable
+public record DiscoveredService(
+        /** Service address */
+        String serviceAddress,
+
+        /** Service port */
+        int servicePort,
+
+        /** Region names */
+        List<String> cacheNames,
+
+        /** Last time we heard from this service? */
+        Instant lastHearFromTime
+) implements Serializable
 {
     /** For serialization. Don't change. */
     private static final long serialVersionUID = -7810164772089509751L;
 
-    /** Region names */
-    private ArrayList<String> cacheNames;
-
-    /** Service address */
-    private String serviceAddress;
-
-    /** Service port */
-    private int servicePort;
-
-    /** Last time we heard from this service? */
-    private Instant lastHearFromTime;
-
     /**
-     * Default constructor
+     * Constructs a new instance.
+     *
+     * @param serviceAddress Service address
+     * @param servicePort Service port
+     * @param cacheNames Region names
+     * @since 4.0
      */
-    public DiscoveredService()
+    public DiscoveredService(final String serviceAddress, final int servicePort,
+            final List<String> cacheNames)
     {
-        // empty
+        this(serviceAddress, servicePort, cacheNames, Instant.now());
     }
 
     /**
@@ -62,10 +67,7 @@ public class DiscoveredService
      */
     public DiscoveredService(final UDPDiscoveryMessage message)
     {
-        setServiceAddress( message.getHost() );
-        setCacheNames( message.getCacheNames() );
-        setServicePort( message.getPort() );
-        setLastHearFromTime(Instant.now());
+        this(message.host(), message.port(), message.cacheNames(), Instant.now());
     }
 
     /**
@@ -94,76 +96,12 @@ public class DiscoveredService
 		return false;
     }
 
-    /**
-     * @return The cacheNames
-     */
-    public ArrayList<String> getCacheNames()
-    {
-        return cacheNames;
-    }
-
-    /**
-     * @return The lastHearFromTime.
-     */
-    public Instant getLastHearFromTime()
-    {
-        return lastHearFromTime;
-    }
-
-    /**
-     * @return The serviceAddress.
-     */
-    public String getServiceAddress()
-    {
-        return serviceAddress;
-    }
-
-    /**
-     * @return The servicePort.
-     */
-    public int getServicePort()
-    {
-        return servicePort;
-    }
-
     /** @return hash code based on address/port */
 	@Override
 	public int hashCode()
 	{
 		return Objects.hash(serviceAddress, servicePort);
 	}
-
-    /**
-     * @param cacheNames The cacheNames to set
-     */
-    public void setCacheNames( final ArrayList<String> cacheNames )
-    {
-        this.cacheNames = cacheNames;
-    }
-
-    /**
-     * @param lastHearFromTime The lastHearFromTime to set.
-     */
-    public void setLastHearFromTime( final Instant lastHearFromTime )
-    {
-        this.lastHearFromTime = lastHearFromTime;
-    }
-
-    /**
-     * @param serviceAddress The serviceAddress to set.
-     */
-    public void setServiceAddress( final String serviceAddress )
-    {
-        this.serviceAddress = serviceAddress;
-    }
-
-	/**
-     * @param servicePort The servicePort to set.
-     */
-    public void setServicePort( final int servicePort )
-    {
-        this.servicePort = servicePort;
-    }
 
     /**
      * @return string for debugging purposes.
@@ -173,10 +111,10 @@ public class DiscoveredService
     {
         final StringBuilder buf = new StringBuilder();
         buf.append( "\n DiscoveredService" );
-        buf.append( "\n CacheNames = [" + getCacheNames() + "]" );
-        buf.append( "\n ServiceAddress = [" + getServiceAddress() + "]" );
-        buf.append( "\n ServicePort = [" + getServicePort() + "]" );
-        buf.append( "\n LastHearFromTime = [" + getLastHearFromTime() + "]" );
+        buf.append( "\n CacheNames = [" + cacheNames() + "]" );
+        buf.append( "\n ServiceAddress = [" + serviceAddress() + "]" );
+        buf.append( "\n ServicePort = [" + servicePort() + "]" );
+        buf.append( "\n LastHearFromTime = [" + lastHearFromTime() + "]" );
         return buf.toString();
     }
 }

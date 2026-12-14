@@ -19,13 +19,16 @@ package org.apache.commons.jcs4.utils.discovery;
  * under the License.
  */
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.List;
 
 import org.apache.commons.jcs4.utils.net.HostNameUtil;
-import org.apache.commons.jcs4.utils.serialization.StandardSerializer;
 import org.apache.commons.jcs4.utils.timing.SleepUtil;
 import org.junit.jupiter.api.Test;
 
@@ -49,7 +52,7 @@ class UDPDiscoveryUnitTest
                 );
 
         // create the service
-        final UDPDiscoveryService service = new UDPDiscoveryService(attributes, new StandardSerializer());
+        final UDPDiscoveryService service = new UDPDiscoveryService(attributes);
         service.startup();
         service.addParticipatingCacheName( "testCache1" );
 
@@ -61,13 +64,11 @@ class UDPDiscoveryUnitTest
                 null,
                 attributes.udpDiscoveryAddr(),
                 attributes.udpDiscoveryPort() );
-        receiver.setSerializer(service.getSerializer());
         final Thread t = new Thread( receiver );
         t.start();
 
         // create a sender
-        try (final UDPDiscoverySender sender = new UDPDiscoverySender(
-                attributes, service.getSerializer()))
+        try (final UDPDiscoverySender sender = new UDPDiscoverySender(attributes))
         {
             // create more names than we have no wait facades for
             // the only one that gets added should be testCache1
@@ -124,4 +125,28 @@ class UDPDiscoveryUnitTest
 
         simpleUDPDiscovery("FF02::5678");
     }
+
+    /**
+    *
+    * @throws Exception
+    */
+   @Test
+   void testUDPDiscoveryMessageBackAndForth()
+       throws Exception
+   {
+       UDPDiscoveryMessage msg1 = new UDPDiscoveryMessage(UDPDiscoveryBroadcastType.PASSIVE,
+               "localhost", 37234, 42, List.of("test1", "test2", "test3"));
+       ByteBuffer buffer = ByteBuffer.allocate(1500);
+       msg1.write(buffer);
+
+       UDPDiscoveryMessage msg2 = UDPDiscoveryMessage.read(buffer);
+       assertEquals(UDPDiscoveryBroadcastType.PASSIVE, msg2.messageType());
+       assertEquals("localhost", msg2.host());
+       assertEquals(37234, msg2.port());
+       assertEquals(42L, msg2.requesterId());
+       assertNotNull(msg2.cacheNames());
+       assertEquals(3, msg2.cacheNames().size());
+       assertEquals(List.of("test1", "test2", "test3"), msg2.cacheNames());
+
+   }
 }

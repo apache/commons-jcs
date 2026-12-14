@@ -26,7 +26,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.time.Instant;
 import java.util.ArrayList;
 
-import org.apache.commons.jcs4.utils.serialization.StandardSerializer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -52,7 +51,7 @@ class UDPDiscoveryServiceUnitTest
                 );
 
         // create the service
-        service = new UDPDiscoveryService(attributes, new StandardSerializer());
+        service = new UDPDiscoveryService(attributes);
         service.startup();
         service.addParticipatingCacheName( "testCache1" );
 
@@ -64,19 +63,13 @@ class UDPDiscoveryServiceUnitTest
     @Test
     void testAddOrUpdateService_InList_NamesChange()
     {
-        final DiscoveredService discoveredService = new DiscoveredService();
-        discoveredService.setServiceAddress( host );
-        discoveredService.setCacheNames( new ArrayList<>() );
-        discoveredService.setServicePort( 1000 );
-        discoveredService.setLastHearFromTime(Instant.ofEpochMilli(100));
+        final DiscoveredService discoveredService = new DiscoveredService(host, 1000, new ArrayList<>(),
+                Instant.ofEpochMilli(100));
 
         final ArrayList<String> differentCacheNames = new ArrayList<>();
         differentCacheNames.add( "name1" );
-        final DiscoveredService discoveredService2 = new DiscoveredService();
-        discoveredService2.setServiceAddress( host );
-        discoveredService2.setCacheNames( differentCacheNames );
-        discoveredService2.setServicePort( 1000 );
-        discoveredService2.setLastHearFromTime(Instant.ofEpochMilli(500));
+        final DiscoveredService discoveredService2 = new DiscoveredService(host, 1000, differentCacheNames,
+                Instant.ofEpochMilli(500));
 
         // DO WORK
         service.addOrUpdateService( discoveredService );
@@ -95,10 +88,10 @@ class UDPDiscoveryServiceUnitTest
         {
             if ( discoveredService.equals( service1 ) )
             {
-                assertEquals( service1.getLastHearFromTime(),
-                              discoveredService2.getLastHearFromTime(),
+                assertEquals( service1.lastHearFromTime(),
+                              discoveredService2.lastHearFromTime(),
                               "The match should have the new last heard from time." );
-                assertEquals( service1.getCacheNames() + "", differentCacheNames + "", "The names should be updated." );
+                assertEquals( service1.cacheNames() + "", differentCacheNames + "", "The names should be updated." );
             }
         }
         // the mock has a list from all add calls.
@@ -116,17 +109,11 @@ class UDPDiscoveryServiceUnitTest
         final ArrayList<String> sameCacheNames = new ArrayList<>();
         sameCacheNames.add( "name1" );
 
-        final DiscoveredService discoveredService = new DiscoveredService();
-        discoveredService.setServiceAddress( host );
-        discoveredService.setCacheNames( sameCacheNames );
-        discoveredService.setServicePort( 1000 );
-        discoveredService.setLastHearFromTime(Instant.ofEpochMilli(100));
+        final DiscoveredService discoveredService = new DiscoveredService(host, 1000, sameCacheNames,
+                Instant.ofEpochMilli(100));
 
-        final DiscoveredService discoveredService2 = new DiscoveredService();
-        discoveredService2.setServiceAddress( host );
-        discoveredService2.setCacheNames( sameCacheNames );
-        discoveredService2.setServicePort( 1000 );
-        discoveredService2.setLastHearFromTime(Instant.ofEpochMilli(500));
+        final DiscoveredService discoveredService2 = new DiscoveredService(host, 1000, sameCacheNames,
+                Instant.ofEpochMilli(500));
 
         // DO WORK
         service.addOrUpdateService( discoveredService );
@@ -145,8 +132,8 @@ class UDPDiscoveryServiceUnitTest
         {
             if ( discoveredService.equals( service1 ) )
             {
-                assertEquals( service1.getLastHearFromTime(),
-                              discoveredService2.getLastHearFromTime(),
+                assertEquals( service1.lastHearFromTime(),
+                              discoveredService2.lastHearFromTime(),
                               "The match should have the new last heard from time." );
             }
         }
@@ -161,11 +148,8 @@ class UDPDiscoveryServiceUnitTest
     @Test
     void testAddOrUpdateService_NotInList()
     {
-        final DiscoveredService discoveredService = new DiscoveredService();
-        discoveredService.setServiceAddress( host );
-        discoveredService.setCacheNames( new ArrayList<>() );
-        discoveredService.setServicePort( 1000 );
-        discoveredService.setLastHearFromTime(Instant.ofEpochMilli(100));
+        final DiscoveredService discoveredService = new DiscoveredService(host, 1000, new ArrayList<>(),
+                Instant.ofEpochMilli(100));
 
         // DO WORK
         service.addOrUpdateService( discoveredService );
@@ -181,11 +165,8 @@ class UDPDiscoveryServiceUnitTest
     @Test
     void testRemoveDiscoveredService()
     {
-        final DiscoveredService discoveredService = new DiscoveredService();
-        discoveredService.setServiceAddress( host );
-        discoveredService.setCacheNames( new ArrayList<>() );
-        discoveredService.setServicePort( 1000 );
-        discoveredService.setLastHearFromTime(Instant.ofEpochMilli(100));
+        final DiscoveredService discoveredService = new DiscoveredService(host, 1000, new ArrayList<>(),
+                Instant.ofEpochMilli(100));
 
         service.addOrUpdateService( discoveredService );
 

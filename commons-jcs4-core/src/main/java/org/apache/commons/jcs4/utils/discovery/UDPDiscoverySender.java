@@ -24,12 +24,11 @@ import java.net.DatagramPacket;
 import java.net.InetAddress;
 import java.net.MulticastSocket;
 import java.net.NetworkInterface;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 
 import org.apache.commons.jcs4.engine.CacheInfo;
-import org.apache.commons.jcs4.engine.behavior.IElementSerializer;
 import org.apache.commons.jcs4.log.Log;
-import org.apache.commons.jcs4.utils.discovery.UDPDiscoveryMessage.BroadcastType;
 import org.apache.commons.jcs4.utils.net.HostNameUtil;
 
 /**
@@ -49,9 +48,6 @@ public class UDPDiscoverySender implements AutoCloseable
     /** The port */
     private final int multicastPort;
 
-    /** Used to serialize messages */
-    private final IElementSerializer serializer;
-
     /**
      * Constructor for the UDPDiscoverySender object
      * <p>
@@ -63,12 +59,11 @@ public class UDPDiscoverySender implements AutoCloseable
      * @param host
      * @param port
      * @param udpTTL The Datagram packet time-to-live
-     * @param serializer The Serializer to use when sending messages
      * @throws IOException
      * @since 3.1
      */
     public UDPDiscoverySender(final String mcastInterface, final String host,
-            final int port, final int udpTTL, final IElementSerializer serializer)
+            final int port, final int udpTTL)
         throws IOException
     {
         try
@@ -109,7 +104,6 @@ public class UDPDiscoverySender implements AutoCloseable
         }
 
         this.multicastPort = port;
-        this.serializer = serializer;
     }
 
     /**
@@ -120,18 +114,16 @@ public class UDPDiscoverySender implements AutoCloseable
      * When you are done sending, you should destroy the socket sender.
      *
      * @param udpDiscoveryAttributes configuration object
-     * @param serializer The Serializer to use when sending messages
      * @throws IOException
      * @since 3.1
      */
-    public UDPDiscoverySender(final UDPDiscoveryAttributes udpDiscoveryAttributes, final IElementSerializer serializer)
+    public UDPDiscoverySender(final UDPDiscoveryAttributes udpDiscoveryAttributes)
         throws IOException
     {
         this(udpDiscoveryAttributes.udpDiscoveryInterface(),
             udpDiscoveryAttributes.udpDiscoveryAddr(),
             udpDiscoveryAttributes.udpDiscoveryPort(),
-            udpDiscoveryAttributes.udpTTL(),
-            serializer);
+            udpDiscoveryAttributes.udpTTL());
     }
 
     /**
@@ -175,12 +167,8 @@ public class UDPDiscoverySender implements AutoCloseable
     {
         log.debug( "sending passiveBroadcast" );
 
-        final UDPDiscoveryMessage message = new UDPDiscoveryMessage();
-        message.setHost( host );
-        message.setPort( port );
-        message.setCacheNames( cacheNames );
-        message.setRequesterId( listenerId );
-        message.setMessageType( BroadcastType.PASSIVE );
+        final UDPDiscoveryMessage message = new UDPDiscoveryMessage(
+                UDPDiscoveryBroadcastType.PASSIVE, host, port, listenerId, cacheNames);
         send( message );
     }
 
@@ -214,12 +202,8 @@ public class UDPDiscoverySender implements AutoCloseable
     {
         log.debug( "sending removeBroadcast" );
 
-        final UDPDiscoveryMessage message = new UDPDiscoveryMessage();
-        message.setHost( host );
-        message.setPort( port );
-        message.setCacheNames( cacheNames );
-        message.setRequesterId( listenerId );
-        message.setMessageType( BroadcastType.REMOVE );
+        final UDPDiscoveryMessage message = new UDPDiscoveryMessage(
+                UDPDiscoveryBroadcastType.REMOVE, host, port, listenerId, cacheNames);
         send( message );
     }
 
@@ -246,11 +230,9 @@ public class UDPDiscoverySender implements AutoCloseable
     {
         log.debug( "sending requestBroadcast" );
 
-        final UDPDiscoveryMessage message = new UDPDiscoveryMessage();
-        message.setHost(multicastAddress.getHostAddress());
-        message.setPort(multicastPort);
-        message.setRequesterId( listenerId );
-        message.setMessageType( BroadcastType.REQUEST );
+        final UDPDiscoveryMessage message = new UDPDiscoveryMessage(
+                UDPDiscoveryBroadcastType.REQUEST, multicastAddress.getHostAddress(), multicastPort,
+                listenerId, null);
         send( message );
     }
 
@@ -276,13 +258,15 @@ public class UDPDiscoverySender implements AutoCloseable
         log.debug( "sending UDPDiscoveryMessage, address [{0}], port [{1}], "
                 + "message = {2}", multicastAddress, multicastPort, message );
 
-        final byte[] bytes = serializer.serialize( message );
+        ByteBuffer messageBytes = ByteBuffer.allocate(65536);
+        message.write(messageBytes);
 
         // put the byte array in a packet
-        final DatagramPacket packet = new DatagramPacket( bytes, bytes.length, multicastAddress, multicastPort );
+        final DatagramPacket packet = new DatagramPacket(messageBytes.array(), messageBytes.limit(),
+                multicastAddress, multicastPort);
 
         log.debug( "Sending DatagramPacket with {0} bytes to {1}:{2}",
-                bytes.length, multicastAddress, multicastPort );
+                messageBytes.limit(), multicastAddress, multicastPort );
 
         localSocket.send( packet );
     }

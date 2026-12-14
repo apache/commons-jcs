@@ -19,7 +19,7 @@ package org.apache.commons.jcs4.auxiliary.lateral.socket.tcp;
  * under the License.
  */
 
-import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -116,8 +116,8 @@ public class LateralTCPDiscoveryListener
         // get a cache and add it to the no waits
         // the add method should not add the same.
         // we need the listener port from the original config.
-        final ArrayList<String> regions = service.getCacheNames();
-        final String serverAndPort = service.getServiceAddress() + ":" + service.getServicePort();
+        final List<String> regions = service.cacheNames();
+        final String serverAndPort = service.serviceAddress() + ":" + service.servicePort();
 
         if ( regions != null )
         {
@@ -280,8 +280,8 @@ public class LateralTCPDiscoveryListener
         // get a cache and add it to the no waits
         // the add method should not add the same.
         // we need the listener port from the original config.
-        final ArrayList<String> regions = service.getCacheNames();
-        final String serverAndPort = service.getServiceAddress() + ":" + service.getServicePort();
+        final List<String> regions = service.cacheNames();
+        final String serverAndPort = service.serviceAddress() + ":" + service.servicePort();
 
         if ( regions != null )
         {

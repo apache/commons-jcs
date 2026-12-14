@@ -267,7 +267,7 @@ public class LateralTCPCacheFactory
             final UDPDiscoveryAttributes udpAttributes = new UDPDiscoveryAttributes(lac);
 
             UDPDiscoveryService discovery = UDPDiscoveryManager.getInstance().getService(
-                    udpAttributes, cacheMgr, lcnwf.getElementSerializer());
+                    udpAttributes, cacheMgr);
 
             discovery.addParticipatingCacheName( lac.getCacheName() );
             discovery.addDiscoveryListener( discoveryListener );

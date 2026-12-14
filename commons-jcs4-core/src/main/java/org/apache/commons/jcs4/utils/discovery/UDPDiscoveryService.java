@@ -40,7 +40,6 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import org.apache.commons.jcs4.engine.behavior.IElementSerializer;
 import org.apache.commons.jcs4.engine.behavior.IRequireScheduler;
 import org.apache.commons.jcs4.engine.behavior.IShutdownObserver;
 import org.apache.commons.jcs4.log.Log;
@@ -72,9 +71,6 @@ public class UDPDiscoveryService
     /** Attributes */
     private UDPDiscoveryAttributes udpDiscoveryAttributes;
 
-    /** Used to serialize messages */
-    private final IElementSerializer serializer;
-
     /** Is this shut down? */
     private final AtomicBoolean shutdown = new AtomicBoolean();
 
@@ -101,13 +97,11 @@ public class UDPDiscoveryService
      * Constructs a new instance.
      *
      * @param attributes settings of service
-     * @param serializer The serializer to use to send and receive messages
      * @since 3.1
      */
-    public UDPDiscoveryService(final UDPDiscoveryAttributes attributes, final IElementSerializer serializer)
+    public UDPDiscoveryService(final UDPDiscoveryAttributes attributes)
     {
         this.udpDiscoveryAttributes = attributes;
-        this.serializer = serializer;
         this.udpReceiverExecutor = Executors.newSingleThreadExecutor(new DaemonThreadFactory("JCS-UDPReceiver-"));
 
         try
@@ -214,7 +208,7 @@ public class UDPDiscoveryService
 
             // Update the list of cache names if it has changed.
             // need to update the time this sucks. add has no effect convert to a map
-            if (!oldService.getCacheNames().equals(newService.getCacheNames()))
+            if (!oldService.cacheNames().equals(newService.cacheNames()))
             {
                 log.info( "List of cache names changed for service: {0}", newService );
 
@@ -222,7 +216,7 @@ public class UDPDiscoveryService
                 return newService;
             }
 
-            if (oldService.getLastHearFromTime() != newService.getLastHearFromTime())
+            if (oldService.lastHearFromTime() != newService.lastHearFromTime())
             {
                 return newService;
             }
@@ -260,7 +254,7 @@ public class UDPDiscoveryService
         // the listeners need to be notified.
         getDiscoveredServices().stream()
             .filter(service -> {
-                if (now.isAfter(service.getLastHearFromTime().plus(udpDiscoveryAttributes.maxIdleTime())))
+                if (now.isAfter(service.lastHearFromTime().plus(udpDiscoveryAttributes.maxIdleTime())))
                 {
                     log.info( "Removing service, since we haven't heard from it in "
                             + "{0}. service = {1}",
@@ -294,17 +288,6 @@ public class UDPDiscoveryService
     }
 
     /**
-     * Return the serializer implementation
-     *
-     * @return The serializer
-     * @since 3.1
-     */
-    protected IElementSerializer getSerializer()
-    {
-        return serializer;
-    }
-
-    /**
      * Initial request that the other caches let it know their addresses.
      *
      * @since 3.1
@@ -318,8 +301,7 @@ public class UDPDiscoveryService
                 udpDiscoveryAttributes::serviceAddress,
                 udpDiscoveryAttributes::servicePort);
 
-        try (UDPDiscoverySender sender = new UDPDiscoverySender(
-                udpDiscoveryAttributes, serializer))
+        try (UDPDiscoverySender sender = new UDPDiscoverySender(udpDiscoveryAttributes))
         {
             sender.requestBroadcast();
 
@@ -364,7 +346,7 @@ public class UDPDiscoveryService
     {
         final DiscoveredService discoveredService = new DiscoveredService(message);
 
-        switch (message.getMessageType())
+        switch (message.messageType())
         {
             case REMOVE:
                 log.debug( "Removing service from set {0}", discoveredService );
@@ -394,8 +376,7 @@ public class UDPDiscoveryService
     {
         // create this connection each time.
         // more robust
-        try (UDPDiscoverySender sender = new UDPDiscoverySender(
-                udpDiscoveryAttributes, serializer))
+        try (UDPDiscoverySender sender = new UDPDiscoverySender(udpDiscoveryAttributes))
         {
             sender.passiveBroadcast(
                     udpDiscoveryAttributes.serviceAddress(),
@@ -476,8 +457,7 @@ public class UDPDiscoveryService
     {
         // create this connection each time.
         // more robust
-        try (UDPDiscoverySender sender = new UDPDiscoverySender(
-                udpDiscoveryAttributes, serializer))
+        try (UDPDiscoverySender sender = new UDPDiscoverySender(udpDiscoveryAttributes))
         {
             sender.removeBroadcast(
                     udpDiscoveryAttributes.serviceAddress(),
@@ -503,7 +483,6 @@ public class UDPDiscoveryService
                     udpDiscoveryAttributes.udpDiscoveryInterface(),
                     multicastAddress,
                     udpDiscoveryAttributes.udpDiscoveryPort() );
-            this.receiver.setSerializer(serializer);
         }
         catch ( final IOException e )
         {

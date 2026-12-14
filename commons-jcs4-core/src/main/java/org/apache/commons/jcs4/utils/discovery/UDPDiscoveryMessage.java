@@ -1,5 +1,7 @@
 package org.apache.commons.jcs4.utils.discovery;
 
+import java.io.IOException;
+
 /*
  * Licensed to the Apache Software Foundation (ASF) under one
  * or more contributor license agreements.  See the NOTICE file
@@ -20,129 +22,173 @@ package org.apache.commons.jcs4.utils.discovery;
  */
 
 import java.io.Serializable;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.List;
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *   https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
 
 /**
  * The message sent by the discovery mechanism.
  */
-public class UDPDiscoveryMessage
-    implements Serializable
+public record UDPDiscoveryMessage(
+        /** The message type */
+        UDPDiscoveryBroadcastType messageType,
+
+        /** UDP host */
+        String host,
+
+        /** Udp port */
+        int port,
+
+        /** Id of the requester, allows self-filtration */
+        long requesterId,
+
+        /** Names of regions */
+        List<String> cacheNames
+) implements Serializable
 {
-    public enum BroadcastType
-    {
-        /**
-         * This is the periodic broadcast of a servers location. This type of message is also sent in
-         * response to a REQUEST_BROADCAST.
-         */
-        PASSIVE,
-
-        /**
-         * This asks recipients to broadcast their location. This is used on startup.
-         */
-        REQUEST,
-
-        /**
-         * This message instructs the receiver to remove this service from its list.
-         */
-        REMOVE
-    }
-
     /** Don't change */
     private static final long serialVersionUID = -5332377899560951793L;
 
-    /** The message type */
-    private BroadcastType messageType = BroadcastType.PASSIVE;
-
-    /** Udp port */
-    private int port = 6789;
-
-    /** UDP host */
-    private String host = "228.5.6.7";
-
-    /** Id of the requester, allows self-filtration */
-    private long requesterId;
-
-    /** Names of regions */
-    private ArrayList<String> cacheNames = new ArrayList<>();
-
     /**
-     * @return The cacheNames.
+     * Read one message from a ByteBuffer
+     *
+     * @param in the input ByteBuffer
+     * @return the message object
+     * @throws IOException if the message could not be read
      */
-    public ArrayList<String> getCacheNames()
+    public static UDPDiscoveryMessage read(ByteBuffer in) throws IOException
     {
-        return cacheNames;
+        byte broadcastType = in.get();
+        UDPDiscoveryBroadcastType messageType = switch (broadcastType) {
+            case 1 -> UDPDiscoveryBroadcastType.PASSIVE;
+            case 2 -> UDPDiscoveryBroadcastType.REMOVE;
+            case 3 -> UDPDiscoveryBroadcastType.REQUEST;
+            default ->
+                throw new IOException("Unexpected broadcast type: " + broadcastType);
+        };
+
+        String host = null;
+        short hostLength = in.getShort();
+        if (hostLength < 0 || hostLength > 253)
+        {
+            throw new IOException("Invalid hostname length " + hostLength);
+        }
+        if (hostLength > 0)
+        {
+            byte[] hostBytes = new byte[hostLength];
+            in.get(hostBytes, 0, hostLength);
+            host = new String(hostBytes, StandardCharsets.UTF_8);
+        }
+        int port = in.getInt();
+        if (port <= 0 || port > 65535)
+        {
+            throw new IOException("Invalid port number " + port);
+        }
+        long requesterId = in.getLong();
+        byte cacheCount = in.get();
+        if (cacheCount < 0)
+        {
+            throw new IOException("Invalid size of cacheName list " + cacheCount);
+        }
+        ArrayList<String> cacheNames = new ArrayList<>(cacheCount);
+        for (int i = 0; i < cacheCount; i++)
+        {
+            short cacheNameLength = in.getShort();
+            if (cacheNameLength > 0)
+            {
+                byte[] cacheNameBytes = new byte[cacheNameLength];
+                in.get(cacheNameBytes, 0, cacheNameLength);
+                String cacheName = new String(cacheNameBytes, StandardCharsets.UTF_8);
+                cacheNames.add(cacheName);
+            }
+        }
+
+        return new UDPDiscoveryMessage(messageType, host, port, requesterId, cacheNames);
     }
 
     /**
-     * @return The host.
+     * Write this message to the ByteBuffer
+     *
+     * @param out the target ByteBuffer
+     * @throws IOException if the message could not be written
      */
-    public String getHost()
+    public void write(ByteBuffer out) throws IOException
     {
-        return host;
-    }
+        byte broadcastType = switch (messageType()) {
+            case PASSIVE -> 1;
+            case REMOVE -> 2;
+            case REQUEST -> 3;
+        };
+        out.put(broadcastType);
 
-    /**
-     * @return The messageType.
-     */
-    public BroadcastType getMessageType()
-    {
-        return messageType;
-    }
+        if (host() == null)
+        {
+            out.putShort((short) 0);
+        }
+        else if (host().length() > 253)
+        {
+            throw new IOException("Invalid hostname length " + host().length());
+        }
+        else
+        {
+            byte[] hostBytes = host().getBytes(StandardCharsets.UTF_8);
+            out.putShort((short) hostBytes.length);
+            out.put(hostBytes, 0, hostBytes.length);
+        }
 
-    /**
-     * @return The port.
-     */
-    public int getPort()
-    {
-        return port;
-    }
+        if (port() <= 0 || port() > 65535)
+        {
+            throw new IOException("Invalid port number " + port());
+        }
+        out.putInt(port());
+        out.putLong(requesterId());
+        if (cacheNames() == null)
+        {
+            out.put((byte) 0);
+        }
+        else
+        {
+            byte count = (byte) cacheNames().size();
+            out.put(count);
+            for (final String cacheName : cacheNames())
+            {
+                if (cacheName == null)
+                {
+                    out.putShort((short) 0);
+                }
+                else
+                {
+                    byte[] cacheNameBytes = cacheName.getBytes(StandardCharsets.UTF_8);
+                    out.putShort((short) cacheNameBytes.length);
+                    out.put(cacheNameBytes, 0, cacheNameBytes.length);
+                }
+                if (--count == 0)
+                {
+                    break;
+                }
+            }
+        }
 
-    /**
-     * @return The requesterId.
-     */
-    public long getRequesterId()
-    {
-        return requesterId;
-    }
-
-    /**
-     * @param cacheNames The cacheNames to set.
-     */
-    public void setCacheNames( final ArrayList<String> cacheNames )
-    {
-        this.cacheNames = cacheNames;
-    }
-
-    /**
-     * @param host The host to set.
-     */
-    public void setHost( final String host )
-    {
-        this.host = host;
-    }
-
-    /**
-     * @param messageType The messageType to set.
-     */
-    public void setMessageType( final BroadcastType messageType )
-    {
-        this.messageType = messageType;
-    }
-
-    /**
-     * @param port The port to set.
-     */
-    public void setPort( final int port )
-    {
-        this.port = port;
-    }
-
-    /**
-     * @param requesterId The requesterId to set.
-     */
-    public void setRequesterId( final long requesterId )
-    {
-        this.requesterId = requesterId;
+        out.flip();
     }
 
     /**
