@@ -148,16 +148,6 @@ public interface ICacheAccess<K, V>
         throws CacheException;
 
     /**
-     * Puts in cache if an item does not exist with the name in that region.
-     *
-     * @param name
-     * @param obj
-     * @throws CacheException
-     */
-    void putSafe(K name, V obj)
-        throws CacheException;
-
-    /**
      * Remove an object for this key if one exists, else do nothing.
      *
      * @param name

@@ -270,44 +270,6 @@ public class CacheAccess<K, V>
     }
 
     /**
-     * Place a new object in the cache, associated with key name. If there is currently an object
-     * associated with name in the region an ObjectExistsException is thrown. Names are scoped to a
-     * region so they must be unique within the region they are placed.
-     *
-     * @param key Key object will be stored with
-     * @param value Object to store
-     * @throws CacheException is thrown if the item is already in the cache.
-     */
-    @Override
-    public void putSafe( final K key, final V value )
-    {
-        if ( key == null )
-        {
-            throw new InvalidArgumentException( "Key must not be null" );
-        }
-
-        if ( value == null )
-        {
-            throw new InvalidArgumentException( "Value must not be null" );
-        }
-
-        try
-        {
-            final CacheElement<K, V> ce = new CacheElement<>( getCacheControl().getCacheName(),
-                    key, value, getCacheControl().getElementAttributes() );
-            if ( !getCacheControl().updateIfAbsent( ce ) )
-            {
-                throw new CacheException( "putSafe failed.  Object exists in the cache for key [" + key
-                    + "].  Remove first or use a non-safe put to override the value." );
-            }
-        }
-        catch ( final IOException e )
-        {
-            throw new CacheException( e );
-        }
-    }
-
-    /**
      * Removes a single item by name.
      *
      * @param name The name of the item to remove.

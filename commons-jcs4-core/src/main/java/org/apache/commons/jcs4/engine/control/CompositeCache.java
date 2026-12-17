@@ -78,8 +78,8 @@ public class CompositeCache<K, V>
     /** Log instance */
     private static final Log log = Log.getLog(CompositeCache.class);
 
-    /** Number of striped locks used to serialize concurrent putSafe operations per key. */
-    private static final int PUT_SAFE_LOCK_STRIPES = 64;
+    /** Number of striped locks used to serialize concurrent updateIfAbsent operations per key. */
+    private static final int UPDATE_IF_ABSENT_LOCK_STRIPES = 64;
 
     /**
      * EventQueue for handling element events. Lazy initialized. One for each region. To be more efficient, the manager
@@ -131,8 +131,8 @@ public class CompositeCache<K, V>
 
     private ScheduledFuture<?> future;
 
-    /** Striped locks used to serialize concurrent putSafe operations per key. */
-    private final Lock[] putSafeLocks = new Lock[PUT_SAFE_LOCK_STRIPES];
+    /** Striped locks used to serialize concurrent updateIfAbsent operations per key. */
+    private final Lock[] updateIfAbsentLocks = new Lock[UPDATE_IF_ABSENT_LOCK_STRIPES];
 
     /**
      * Constructor for the Cache object
@@ -151,9 +151,9 @@ public class CompositeCache<K, V>
         this.hitCountAux = new AtomicLong();
         this.missCountNotFound = new AtomicLong();
         this.missCountExpired = new AtomicLong();
-        for (int i = 0; i < putSafeLocks.length; i++)
+        for (int i = 0; i < updateIfAbsentLocks.length; i++)
         {
-            putSafeLocks[i] = new ReentrantLock();
+            updateIfAbsentLocks[i] = new ReentrantLock();
         }
 
         createMemoryCache(cattr);
@@ -1632,11 +1632,13 @@ public class CompositeCache<K, V>
      * Atomically checks whether an entry already exists for the element's key and, if absent,
      * puts the element into the cache.
      * <p>
-     * Note that the existence check uses {@link #get(Object)} and may therefore query configured
-     * auxiliary caches (such as disk, JDBC, lateral, or remote caches) before updating.
+     * <strong>Performance note:</strong> the existence check uses {@link #get(Object)} and can
+     * therefore be costly when auxiliary caches (such as disk, JDBC, lateral, or remote caches)
+     * are configured, as it may query those auxiliaries while holding the key's lock stripe.
      *
      * @param cacheElement The element to store if no entry currently exists for its key.
      * @return {@code true} if the element was stored, or {@code false} if an entry already existed.
+     * @throws NullPointerException if {@code cacheElement} or {@code cacheElement.key()} is {@code null}.
      * @throws IOException if updating the memory or auxiliary caches fails.
      * @since 4.0
      */
@@ -1645,7 +1647,7 @@ public class CompositeCache<K, V>
     {
         Objects.requireNonNull(cacheElement, "cacheElement");
         final K key = Objects.requireNonNull(cacheElement.key(), "cacheElement.key()");
-        final Lock lock = putSafeLocks[Math.floorMod(key.hashCode(), putSafeLocks.length)];
+        final Lock lock = updateIfAbsentLocks[Math.floorMod(key.hashCode(), updateIfAbsentLocks.length)];
         lock.lock();
         try
         {
