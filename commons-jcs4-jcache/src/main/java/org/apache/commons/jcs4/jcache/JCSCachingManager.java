@@ -120,7 +120,10 @@ public class JCSCachingManager implements CacheManager
             }
             else
             {
-                props.load(uri.toURL().openStream());
+                try (InputStream in = uri.toURL().openStream())
+                {
+                    props.load(in);
+                }
             }
         } catch (final IOException e) {
             throw new IllegalStateException(e);
@@ -380,3 +383,4 @@ public class JCSCachingManager implements CacheManager
         throw new IllegalArgumentException(clazz.getName() + " not supported in unwrap");
     }
 }
+
