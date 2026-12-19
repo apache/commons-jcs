@@ -254,40 +254,6 @@ class CacheAccessUnitTest
     }
 
     /**
-     * Verify that we get an object exists exception if the item is in the cache.
-     * @throws Exception
-     */
-    @Test
-    void testPutSafe()
-        throws Exception
-    {
-        final CacheAccess<String, String> access = JCS.getInstance( "test" );
-        assertNotNull( access, "We should have an access class" );
-
-        final String key = "mykey";
-        final String value = "myvalue";
-
-        access.put( key, value );
-
-        final String returnedValue1 = access.get( key );
-        assertEquals( value, returnedValue1, "Wrong value returned." );
-
-        try
-        {
-            access.putSafe( key, "someothervalue" );
-            fail( "We should have received an exception since this key is already in the cache." );
-        }
-        catch ( final CacheException e )
-        {
-            assertInstanceOf( CacheException.class, e, "Wrong type of exception." );
-            assertTrue( e.getMessage().indexOf( "[" + key + "]" ) != -1, "Should have the key in the error message." );
-        }
-
-        final String returnedValue2 = access.get( key );
-        assertEquals( value, returnedValue2, "Wrong value returned.  Should still be the original." );
-    }
-
-    /**
      * Verify that we can get a region using the define region method.
      * @throws Exception
      */

@@ -20,10 +20,23 @@ package org.apache.commons.jcs4.engine.control;
  */
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.apache.commons.jcs4.auxiliary.MockAuxiliaryCache;
 import org.apache.commons.jcs4.engine.CacheElement;
@@ -229,5 +242,117 @@ class CompositeCacheUnitTest
         // VERIFY
         final MockMemoryCache<String, Integer> memoryCache = (MockMemoryCache<String, Integer>) cache.getMemoryCache();
         assertEquals( 0, memoryCache.lastNumberOfFreedElements, "Wrong number freed." );
+    }
+
+    /**
+     * Verify that concurrent updateIfAbsent calls for the same key allow only one winner.
+     *
+     * @throws Exception if an unexpected error occurs
+     */
+    @Test
+    void testUpdateIfAbsentConcurrent()
+        throws Exception
+    {
+        final String cacheName = "testUpdateIfAbsentConcurrent";
+        final CompositeCacheAttributes cattr = TestCompositeCacheAttributes
+                .withMemoryCacheNameAndMaxObjects(
+                    "org.apache.commons.jcs4.engine.memory.lru.LRUMemoryCache", 1000);
+        final IElementAttributes attr = new ElementAttributes();
+        final CompositeCache<String, String> cache = new CompositeCache<>( cattr, attr );
+
+        final int threads = 6;
+        final int rounds = 200;
+        final ExecutorService executor = Executors.newFixedThreadPool( threads );
+        try
+        {
+            for ( int round = 0; round < rounds; round++ )
+            {
+                final String key = "concurrent-key-" + round;
+                final CyclicBarrier barrier = new CyclicBarrier( threads );
+                final AtomicInteger successes = new AtomicInteger();
+                final AtomicInteger conflicts = new AtomicInteger();
+                final AtomicReference<String> winningValue = new AtomicReference<>();
+                final List<Future<?>> futures = new ArrayList<>( threads );
+
+                for ( int t = 0; t < threads; t++ )
+                {
+                    final String candidateValue = "val-" + round + "-" + t;
+                    futures.add( executor.submit( () -> {
+                        final ICacheElement<String, String> element =
+                            new CacheElement<>( cacheName, key, candidateValue, attr );
+                        barrier.await( 5, TimeUnit.SECONDS );
+                        if ( cache.updateIfAbsent( element ) )
+                        {
+                            successes.incrementAndGet();
+                            winningValue.set( candidateValue );
+                        }
+                        else
+                        {
+                            conflicts.incrementAndGet();
+                        }
+                        return null;
+                    } ) );
+                }
+
+                for ( final Future<?> future : futures )
+                {
+                    future.get( 10, TimeUnit.SECONDS );
+                }
+
+                assertEquals( 1, successes.get(), "Exactly one updateIfAbsent call should succeed for key " + key );
+                assertEquals( threads - 1, conflicts.get(), "All other updateIfAbsent calls should return false for key " + key );
+                final ICacheElement<String, String> stored = cache.get( key );
+                assertNotNull( stored );
+                assertEquals( winningValue.get(), stored.value(), "Cached value should match the single winner" );
+            }
+        }
+        finally
+        {
+            executor.shutdownNow();
+            assertTrue( executor.awaitTermination( 5, TimeUnit.SECONDS ), "Executor did not terminate cleanly" );
+            cache.dispose();
+        }
+    }
+
+    /**
+     * Verify updateIfAbsent validates null inputs, preserves existing values,
+     * and handles keys whose hashCode is Integer.MIN_VALUE.
+     *
+     * @throws IOException if an unexpected I/O error occurs
+     */
+    @Test
+    void testUpdateIfAbsentEdgeCases()
+        throws IOException
+    {
+        final String cacheName = "testUpdateIfAbsentEdgeCases";
+        final CompositeCacheAttributes cattr = TestCompositeCacheAttributes
+                .withMemoryCacheNameAndMaxObjects(
+                    "org.apache.commons.jcs4.engine.memory.lru.LRUMemoryCache", 100);
+        final IElementAttributes attr = new ElementAttributes();
+        final CompositeCache<Object, String> cache = new CompositeCache<>( cattr, attr );
+        try
+        {
+            assertThrows( NullPointerException.class, () -> cache.updateIfAbsent( null ) );
+            assertThrows( NullPointerException.class, () -> cache.updateIfAbsent(
+                new CacheElement<>( cacheName, null, "v", attr ) ) );
+
+            final Object minHashKey = new Object()
+            {
+                @Override
+                public int hashCode()
+                {
+                    return Integer.MIN_VALUE;
+                }
+            };
+            assertTrue( cache.updateIfAbsent( new CacheElement<>( cacheName, minHashKey, "first", attr ) ) );
+            assertFalse( cache.updateIfAbsent( new CacheElement<>( cacheName, minHashKey, "second", attr ) ) );
+            final ICacheElement<Object, String> stored = cache.get( minHashKey );
+            assertNotNull( stored );
+            assertEquals( "first", stored.value() );
+        }
+        finally
+        {
+            cache.dispose();
+        }
     }
 }
